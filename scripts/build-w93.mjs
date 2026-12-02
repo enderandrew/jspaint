@@ -21,9 +21,11 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { parse_build_arguments } from "./build-arguments.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const dist = path.resolve(root, process.argv[2] || "w93-dist");
+const { directory, optimized } = parse_build_arguments(process.argv.slice(2), "w93-dist");
+const dist = path.resolve(root, directory);
 
 execFileSync(process.execPath, [path.join(root, "scripts/build-pages.mjs"), dist], { stdio: "inherit" });
 
@@ -51,3 +53,8 @@ html = html.replace(csp, (_m, before, _old, after) => before + policy + after);
 fs.writeFileSync(index_path, html);
 
 console.log(`${path.relative(root, dist)}: for Windows 93 (no Firebase, no service worker, 'unsafe-eval' allowed, with app.manifest.json5)`);
+
+if (optimized) {
+	const { optimize_production } = await import("./optimize-production.mjs");
+	await optimize_production(dist, { profile: "windows93" });
+}

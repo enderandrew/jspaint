@@ -138,7 +138,13 @@
     "test:start-server": "node scripts/static-server.mjs 11822",
     "test": "npm run test:site-builder",
     "site-builder:run": "node test/site-builder/run.mjs",
-    "test:site-builder": "start-server-and-test test:start-server http://localhost:11822 site-builder:run"
+    "test:site-builder": "start-server-and-test test:start-server http://localhost:11822 site-builder:run",
+    "build-pages": "node scripts/build-pages.mjs",
+    "setup:bundler": "npm ci --include=dev --prefix scripts/build-tools",
+    "build-pages:optimized": "node scripts/build-pages.mjs --optimized",
+    "build-w93:optimized": "node scripts/build-w93.mjs --optimized",
+    "test:production-build": "node --test test/production-bundler.test.mjs && start-server-and-test test:start-server http://localhost:11822 production-build:smoke",
+    "production-build:smoke": "node test/production-build.mjs"
   },
   "repository": {
     "type": "git",

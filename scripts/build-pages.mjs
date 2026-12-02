@@ -12,9 +12,11 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { parse_build_arguments } from "./build-arguments.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const dist = path.resolve(root, process.argv[2] || "pages-dist");
+const { directory, optimized } = parse_build_arguments(process.argv.slice(2), "pages-dist");
+const dist = path.resolve(root, directory);
 
 // Top-level files the site serves. (CNAME is left out: it's upstream's jspaint.app domain.
 // A custom domain for Pages is set in the repository's Pages settings instead.)
@@ -103,3 +105,8 @@ for (const [folder, wanted] of Object.entries(folders)) {
 }
 
 console.log(`${path.relative(root, dist) || "."}: ${count} files, ${(bytes / 1024 / 1024).toFixed(1)} MB`);
+
+if (optimized) {
+	const { optimize_production } = await import("./optimize-production.mjs");
+	await optimize_production(dist, { profile: "pages" });
+}

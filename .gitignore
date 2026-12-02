@@ -15,3 +15,9 @@ Thumbs.db
 .git-rewrite/
 # Leftover local config (with a secret) from the removed agent-server dev tool
 agent-server/
+
+# Generated static web builds (not source)
+/pages-dist/
+/w93-dist/
+/phase2-test-pages-dist/
+/phase2-test-w93-dist/
