@@ -13,6 +13,8 @@
 // name); page-history.js shows that tree and can take everyone back to any version (`restore`).
 import { get_editing_block, get_selected_block, order_blocks, remove_block_by_id, set_remote_editor_lookup, snapshot_blocks, upsert_block_from_snapshot } from "./blocks.js";
 import { history_image_size, patch_history_image_data } from "./history-storage.js";
+import { pixel_dirty_rect } from "./dirty-regions.js";
+import { acquire_scratch_canvas } from "./canvas-pool.js";
 import { get_tool_by_id, resize_canvas_without_saving_dimensions, update_helper_layer, update_title } from "./functions.js";
 import { $G, E, get_icon_for_tool, make_canvas, to_canvas_coords } from "./helpers.js";
 import { upload_asset } from "./my-site.js";
@@ -704,7 +706,7 @@ async function sync_local_changes() {
 			send({ type: "props", width: main_canvas.width, height: main_canvas.height, label });
 			await send_full_picture();
 		} else if (last.pixels) {
-			const rect = dirty_rect(last.pixels, main_ctx.getImageData(0, 0, main_canvas.width, main_canvas.height).data, main_canvas.width, main_canvas.height);
+			const rect = pixel_dirty_rect(last.pixels, main_ctx.getImageData(0, 0, main_canvas.width, main_canvas.height).data, main_canvas.width, main_canvas.height);
 			if (rect) {
 				await send_region(rect.x, rect.y, rect.width, rect.height, false, label);
 			}
@@ -764,26 +766,6 @@ async function sync_local_changes() {
  * @param {number} width
  * @param {number} height
  */
-function dirty_rect(before, after, width, height) {
-	if (before.length !== after.length) { return { x: 0, y: 0, width, height }; }
-	const a = new Uint32Array(before.buffer, before.byteOffset, before.length / 4);
-	const b = new Uint32Array(after.buffer, after.byteOffset, after.length / 4);
-	let min_x = width, min_y = height, max_x = -1, max_y = -1;
-	for (let y = 0; y < height; y++) {
-		const row = y * width;
-		for (let x = 0; x < width; x++) {
-			if (a[row + x] !== b[row + x]) {
-				if (x < min_x) { min_x = x; }
-				if (x > max_x) { max_x = x; }
-				if (y < min_y) { min_y = y; }
-				max_y = y;
-			}
-		}
-	}
-	if (max_x === -1) { return null; }
-	return { x: min_x, y: min_y, width: max_x - min_x + 1, height: max_y - min_y + 1 };
-}
-
 /**
  * @param {number} x @param {number} y @param {number} width @param {number} height
  * @param {boolean} reset - first band of a full picture
@@ -792,9 +774,12 @@ function dirty_rect(before, after, width, height) {
  */
 async function send_region(x, y, width, height, reset, label, part = false) {
 	const image_data = main_ctx.getImageData(x, y, width, height);
-	const canvas = make_canvas(width, height);
-	canvas.ctx.putImageData(image_data, 0, 0);
-	const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+	const lease = acquire_scratch_canvas(width, height);
+	let blob;
+	try {
+		lease.ctx.putImageData(image_data, 0, 0);
+		blob = await new Promise(resolve => lease.canvas.toBlob(resolve, "image/png"));
+	} finally { lease.release(); }
 	if (!blob) { return; }
 	const png = await new Promise((resolve, reject) => {
 		const reader = new FileReader();

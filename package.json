@@ -144,7 +144,8 @@
     "build-pages:optimized": "node scripts/build-pages.mjs --optimized",
     "build-w93:optimized": "node scripts/build-w93.mjs --optimized",
     "test:production-build": "node --test test/production-bundler.test.mjs && start-server-and-test test:start-server http://localhost:11822 production-build:smoke",
-    "production-build:smoke": "node test/production-build.mjs"
+    "production-build:smoke": "node test/production-build.mjs",
+    "test:performance": "node --test test/performance.test.mjs"
   },
   "repository": {
     "type": "git",

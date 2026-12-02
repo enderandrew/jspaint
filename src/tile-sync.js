@@ -1,4 +1,6 @@
 // @ts-check
+import { acquire_scratch_canvas } from "./canvas-pool.js";
+import { map_bounded, pixel_dirty_rect } from "./dirty-regions.js";
 // The picture in pieces, for sending only what changed: a multi-user session (sessions.js) keeps the picture in its
 // Firebase database as 64×64 tiles, each a small PNG, so a stroke sends the few tiles it touched instead of the
 // whole picture as one PNG every time.
@@ -83,12 +85,54 @@ export function copy_tile(from, to, tile) {
  * @returns {string}
  */
 export function encode_tile(image_data, tile) {
-	const canvas = document.createElement("canvas");
-	canvas.width = tile.width;
-	canvas.height = tile.height;
-	const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d"));
-	ctx.putImageData(image_data, -tile.x, -tile.y, tile.x, tile.y, tile.width, tile.height);
-	return canvas.toDataURL("image/png");
+	const lease = acquire_scratch_canvas(tile.width, tile.height);
+	try {
+		lease.ctx.putImageData(image_data, -tile.x, -tile.y, tile.x, tile.y, tile.width, tile.height);
+		return lease.canvas.toDataURL("image/png");
+	} finally { lease.release(); }
+}
+
+/**
+ * Encode tiles asynchronously as PNG blobs for a binary transport. Keep the
+ * existing data-URL API for Firebase/REST, whose protocol is unchanged.
+ * @param {ImageData} image_data @param {Tile[]} tiles @param {number} [concurrency]
+ */
+export async function encode_tiles_as_blobs(image_data, tiles, concurrency = 4) {
+	return map_bounded(tiles, concurrency, async tile => {
+		const lease = acquire_scratch_canvas(tile.width, tile.height);
+		try {
+			lease.ctx.putImageData(image_data, -tile.x, -tile.y, tile.x, tile.y, tile.width, tile.height);
+			const blob = await new Promise((resolve, reject) => {
+				lease.canvas.toBlob(value => value ? resolve(value) : reject(new Error("Tile encoding failed")), "image/png");
+			});
+			return { tile, blob };
+		} finally { lease.release(); }
+	});
+}
+
+/** @param {string} uri @param {Tile} tile */
+export async function decode_tile_pixels(uri, tile) {
+	const img = await decode_tile(uri);
+	if (img.naturalWidth !== tile.width || img.naturalHeight !== tile.height) {
+		throw new Error("Tile dimensions do not match the picture grid");
+	}
+	const lease = acquire_scratch_canvas(tile.width, tile.height);
+	try {
+		lease.ctx.drawImage(img, 0, 0);
+		return lease.ctx.getImageData(0, 0, tile.width, tile.height);
+	} finally { lease.release(); }
+}
+
+/** @param {CanvasRenderingContext2D} ctx @param {Tile} tile @param {ImageData} pixels */
+export function tile_differs(ctx, tile, pixels) {
+	return Boolean(pixel_dirty_rect(ctx.getImageData(tile.x, tile.y, tile.width, tile.height).data, pixels.data, tile.width, tile.height));
+}
+
+/** @param {ImageData} to @param {Tile} tile @param {ImageData} pixels */
+export function copy_tile_pixels(to, tile, pixels) {
+	for (let row = 0; row < tile.height; row++) {
+		to.data.set(pixels.data.subarray(row*tile.width*4, (row+1)*tile.width*4), ((tile.y+row)*to.width+tile.x)*4);
+	}
 }
 
 /**
@@ -113,9 +157,12 @@ export function decode_tile(uri) {
 export function pixels_fingerprint(image_data) {
 	const pixels = new Uint32Array(image_data.data.buffer, image_data.data.byteOffset, image_data.width * image_data.height);
 	let hash = 0x811c9dc5;
+	let second = 0x9e3779b9;
 	for (let i = 0; i < pixels.length; i++) {
 		hash ^= pixels[i];
 		hash = Math.imul(hash, 0x01000193);
+		second = Math.imul(second ^ pixels[i], 0x85ebca6b);
+		second = (second << 13) | (second >>> 19);
 	}
-	return `${image_data.width}x${image_data.height}:${(hash >>> 0).toString(36)}`;
+	return `${image_data.width}x${image_data.height}:${(hash >>> 0).toString(36)}:${(second >>> 0).toString(36)}`;
 }

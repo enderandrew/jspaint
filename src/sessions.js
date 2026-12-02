@@ -6,7 +6,8 @@ import { $DialogWindow } from "./$ToolWindow.js";
 // import { localize } from "./app-localization.js";
 import { change_url_param, get_uris, load_image_from_uri, open_from_image_info, read_image_file, redo, reset_file, show_error_message, show_resource_load_error_message, undo, undoable, update_title } from "./functions.js";
 import { $G, E, debounce, get_help_folder_icon, image_data_match, is_discord_embed, make_canvas, to_canvas_coords } from "./helpers.js";
-import { changed_tiles, copy_tile, decode_tile, encode_tile, pixels_fingerprint, tile_for_key, tiles_of } from "./tile-sync.js";
+import { changed_tiles, copy_tile_pixels, decode_tile, decode_tile_pixels, encode_tile, pixels_fingerprint, tile_differs, tile_for_key, tiles_of } from "./tile-sync.js";
+import { map_bounded } from "./dirty-regions.js";
 import { storage_quota_exceeded } from "./manage-storage.js";
 import { showMessageBox } from "./msgbox.js";
 import { capture_layers_sidecar, read_document_backup, save_document_backup, restore_layers_sidecar } from "./layer-storage.js";
@@ -23,10 +24,10 @@ const log = (...args) => {
 // I could have the image in one storage slot and the state in another
 
 const match_threshold = 1; // 1 is just enough for a workaround for Brave browser's farbling: https://github.com/1j01/jspaint/issues/184
-const canvas_has_any_apparent_image_data = () =>
+const canvas_has_any_apparent_image_data = (image_data) =>
 	// AI Mode's blank canvas is transparent on purpose (ai-mode.js), so it isn't data loss
 	$("body").hasClass("ai-mode") || transparency ||
-	main_canvas.ctx.getImageData(0, 0, main_canvas.width, main_canvas.height).data.some((v) => v > match_threshold);
+	image_data.data.some((v) => v > match_threshold);
 
 let $recovery_window;
 function show_recovery_window(no_longer_blank) {
@@ -89,10 +90,10 @@ function show_recovery_window(no_longer_blank) {
 }
 
 let last_undos_length = undos.length;
-function handle_data_loss() {
+function handle_data_loss(image_data) {
 	const window_is_open = $recovery_window && !$recovery_window.closed;
 	let save_paused = false;
-	if (!canvas_has_any_apparent_image_data()) {
+	if (!canvas_has_any_apparent_image_data(image_data)) {
 		if (!window_is_open) {
 			show_recovery_window();
 		}
@@ -127,9 +128,11 @@ class LocalSession {
 		this.save_image_to_storage_immediately = () => {
 			if (this.ended || this.restore_failed) { return; }
 			if (this.restoring) { this.backup_pending = true; return; }
-			if (handle_data_loss()) { return; }
 			try {
-				const fingerprint = pixels_fingerprint(main_ctx.getImageData(0, 0, main_canvas.width, main_canvas.height));
+				// One readback for the recovery check and fingerprint.
+				const pixels = main_ctx.getImageData(0, 0, main_canvas.width, main_canvas.height);
+				if (handle_data_loss(pixels)) { return; }
+				const fingerprint = pixels_fingerprint(pixels);
 				const layers = capture_layers_sidecar();
 				if (!last_bitmap || fingerprint !== last_fingerprint) {
 					// HTMLCanvasElement.toBlob takes its bitmap snapshot when called.
@@ -201,8 +204,9 @@ class LocalSession {
 					if (is_current()) { open_backup(info, backup); }
 				}, error => {
 					if (!is_current()) { return; }
+					this.restore_failed = true;
 					loaded();
-					show_error_message("Failed to open image from local storage.", error);
+					show_error_message("Failed to open automatic backup. Save to a new document to preserve the old backup.", error);
 				});
 			}
 		}, error => {
@@ -300,8 +304,7 @@ function make_tiled_picture(is_current = () => true) {
 		/** Set while a "Sync Session" step is being made, so it isn't sent back. */
 		applying: false,
 		/** The whole picture, to send: a new session, or a new size. @returns {{ width: number, height: number, tiles: Record<string, string> }} */
-		whole() {
-			const image_data = canvas_image_data();
+		whole(image_data = canvas_image_data()) {
 			known_tiles = {};
 			for (const tile of tiles_of(image_data.width, image_data.height)) {
 				known_tiles[tile.key] = encode_tile(image_data, tile);
@@ -313,12 +316,11 @@ function make_tiled_picture(is_current = () => true) {
 		 * What to send since last time: the whole picture (when its size changed), the tiles that changed, or null.
 		 * @returns {{ whole: boolean, width: number, height: number, tiles: Record<string, string> } | null}
 		 */
-		changes() {
+		changes(image_data = canvas_image_data()) {
 			if (!picture.loaded) { return null; }
-			if (!synced || synced.width !== main_canvas.width || synced.height !== main_canvas.height) {
-				return { whole: true, ...picture.whole() };
+			if (!synced || synced.width !== image_data.width || synced.height !== image_data.height) {
+				return { whole: true, ...picture.whole(image_data) };
 			}
-			const image_data = canvas_image_data();
 			/** @type {Record<string, string>} */
 			const tiles = {};
 			for (const tile of changed_tiles(synced, image_data)) {
@@ -365,37 +367,35 @@ function make_tiled_picture(is_current = () => true) {
 				.map(([key, uri]) => ({ tile: tile_for_key(key, width, height), uri }))
 				.filter(({ tile, uri }) => tile && typeof uri === "string" && (replace || known_tiles[tile.key] !== uri));
 			if (!incoming.length && !replace) { picture.loaded = true; return; }
-			const images = await Promise.all(incoming.map(({ uri }) => decode_tile(uri)));
+			// Decode at most eight PNGs at once, and retain only their small pixel buffers.
+			const patches = await map_bounded(incoming, 8, ({ tile, uri }) => decode_tile_pixels(uri, tile));
 			if (!is_current()) { return; }
-			const before = canvas_image_data();
 			if (replace) {
-				// The whole picture: start from a blank one this size
 				const all = make_canvas(width, height);
-				incoming.forEach(({ tile }, i) => { all.ctx.drawImage(images[i], tile.x, tile.y); });
+				incoming.forEach(({ tile }, i) => all.ctx.putImageData(patches[i], tile.x, tile.y));
 				const after = all.ctx.getImageData(0, 0, width, height);
-				if (before.width !== width || before.height !== height || !image_data_match(before, after, 0)) {
-					picture.apply((ctx) => { /** @type {any} */ (ctx).copy(all); });
+				if (main_canvas.width !== width || main_canvas.height !== height ||
+					!image_data_match(canvas_image_data(), after, 0)) {
+					picture.apply(ctx => { /** @type {any} */ (ctx).copy(all); });
 				}
 				synced = after;
 				known_tiles = {};
 			} else {
-				// Just the tiles that changed (each replaces what was there, transparency included)
-				const scratch = make_canvas(width, height);
-				scratch.ctx.putImageData(before, 0, 0);
-				incoming.forEach(({ tile }, i) => {
-					scratch.ctx.clearRect(tile.x, tile.y, tile.width, tile.height);
-					scratch.ctx.drawImage(images[i], tile.x, tile.y);
-				});
-				const after = scratch.ctx.getImageData(0, 0, width, height);
-				if (changed_tiles(before, after).length) {
-					picture.apply((ctx) => {
-						for (const { tile } of incoming) {
-							ctx.putImageData(after, 0, 0, tile.x, tile.y, tile.width, tile.height);
-						}
+				// Recheck after asynchronous decoding: a local resize invalidates
+				// the coordinate system of a partial update.
+				if (main_canvas.width !== width || main_canvas.height !== height ||
+					!synced || synced.width !== width || synced.height !== height) {
+					throw new Error("Canvas resized while receiving tiles");
+				}
+				const changed = incoming.map(({ tile }, i) => ({ tile, pixels: patches[i] }))
+					.filter(({ tile, pixels }) => tile_differs(main_ctx, tile, pixels));
+				if (changed.length) {
+					picture.apply(ctx => {
+						for (const { tile, pixels } of changed) { ctx.putImageData(pixels, tile.x, tile.y); }
 					});
 				}
-				// Only these tiles are now in step; a change of ours elsewhere that hasn't gone out yet still will
-				for (const { tile } of incoming) { copy_tile(after, /** @type {ImageData} */ (synced), tile); }
+				// Advance just the received tiles, preserving unsent local changes elsewhere.
+				incoming.forEach(({ tile }, i) => copy_tile_pixels(synced, tile, patches[i]));
 			}
 			incoming.forEach(({ tile, uri }) => { known_tiles[tile.key] = uri; });
 			picture.loaded = true;
@@ -570,11 +570,9 @@ class FirebaseSession {
 		};
 		this.write_canvas_to_database_immediately = () => {
 			if (!picture.loaded) { return; } // (until the session's picture is here, the canvas isn't it)
-			const save_paused = handle_data_loss();
-			if (save_paused) {
-				return;
-			}
-			const changes = picture.changes();
+			const pixels = main_ctx.getImageData(0, 0, main_canvas.width, main_canvas.height);
+			if (handle_data_loss(pixels)) { return; }
+			const changes = picture.changes(pixels);
 			if (!changes) {
 				log("(Don't write canvas data to Firebase; it hasn't changed)");
 			} else if (changes.whole) {
@@ -1011,11 +1009,9 @@ class RESTSession {
 	}
 	_write_canvas_to_server_immediately() {
 		if (!this.picture.loaded) { return; }
-		const save_paused = handle_data_loss();
-		if (save_paused) {
-			return;
-		}
-		const changes = this.picture.changes();
+		const pixels = main_ctx.getImageData(0, 0, main_canvas.width, main_canvas.height);
+		if (handle_data_loss(pixels)) { return; }
+		const changes = this.picture.changes(pixels);
 		if (!changes) {
 			log("(Don't write canvas data to server; it hasn't changed)");
 			return;

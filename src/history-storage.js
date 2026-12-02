@@ -1,5 +1,6 @@
 // @ts-check
 /* global current_history_node, pako */
+import { pixel_dirty_rect, union_rect, rect_contains } from "./dirty-regions.js";
 
 // Undo history memory. Each step used to keep a whole picture: about 1.8 MB per step at 800×600 (60 strokes:
 // 110 MB), and several times that for a long web page.
@@ -25,8 +26,11 @@
 const KEEP_UNPACKED = 4;
 /** Past this many, the least recently used steps are packed right away. */
 const MAX_UNPACKED = 12;
-/** Whole pictures smaller than this aren't worth packing (bytes of RGBA). */
-const MIN_PACK_BYTES = 64 * 1024;
+/** Byte budgets for the raw bitmap cache (not the complete undo tree). */
+const KEEP_RAW_BYTES = 64 * 1024 * 1024;
+const MAX_RAW_BYTES = 128 * 1024 * 1024;
+/** Bound deferred remote patches on any one packed node. */
+const MAX_PENDING_PATCHES = 128;
 /** A step is kept whole at least this often along a branch, to bound how far back a rebuild goes. */
 const KEYFRAME_EVERY = 16;
 
@@ -55,29 +59,47 @@ const unpacked = [];
 
 let idle_scheduled = false;
 
+/** Raw bytes retained by the LRU, not by compressed history or selection data. */
+function raw_bytes() {
+	return unpacked.reduce((total, node) => total + (storage_of.get(node)?.raw?.data.byteLength || 0), 0);
+}
+
+function over_budget(count, bytes) {
+	return unpacked.length > count || raw_bytes() > bytes;
+}
+
+/** Release strong cache references when a document's undo tree is replaced. */
+export function reset_history_image_cache() {
+	unpacked.length = 0;
+}
+
+function active_node() {
+	return typeof current_history_node === "undefined" ? null : current_history_node;
+}
+
 /** @param {object} node */
 function touch(node) {
 	const index = unpacked.indexOf(node);
 	if (index !== -1) { unpacked.splice(index, 1); }
 	unpacked.push(node);
-	// Past the hard limit, pack now (oldest first), so reading the whole history can't hold it all at once
-	while (unpacked.length > MAX_UNPACKED) {
-		const oldest = unpacked.find((other) => other !== node && other !== current_history_node);
-		if (!oldest) { break; }
-		pack(oldest);
+	// Never evict the image being returned by the getter or the active history node.
+	while (over_budget(MAX_UNPACKED, MAX_RAW_BYTES)) {
+		const oldest = unpacked.find(other => other !== node && other !== active_node());
+		if (!oldest || !pack(oldest)) { break; }
 	}
 	schedule_idle_packing();
 }
 
 function schedule_idle_packing() {
-	if (idle_scheduled || unpacked.length <= KEEP_UNPACKED) { return; }
+	if (idle_scheduled || typeof pako === "undefined" ||
+		!over_budget(KEEP_UNPACKED, KEEP_RAW_BYTES) ||
+		!unpacked.some(node => node !== active_node())) { return; }
 	idle_scheduled = true;
 	const run = (/** @type {IdleDeadline | undefined} */ deadline) => {
 		idle_scheduled = false;
-		while (unpacked.length > KEEP_UNPACKED) {
-			const oldest = unpacked.find((other) => other !== current_history_node);
-			if (!oldest) { break; }
-			pack(oldest);
+		while (over_budget(KEEP_UNPACKED, KEEP_RAW_BYTES)) {
+			const oldest = unpacked.find(other => other !== active_node());
+			if (!oldest || !pack(oldest)) { return; }
 			if (deadline && deadline.timeRemaining() < 8) { break; }
 		}
 		schedule_idle_packing();
@@ -87,36 +109,6 @@ function schedule_idle_packing() {
 	} else {
 		setTimeout(run, 200);
 	}
-}
-
-/**
- * The rectangle where two pictures of the same size differ (width 0 when they don't).
- * @param {ImageData} before
- * @param {ImageData} after
- * @returns {Rect}
- */
-function changed_rect(before, after) {
-	const { width, height } = after;
-	const a = new Uint32Array(before.data.buffer, before.data.byteOffset, width * height);
-	const b = new Uint32Array(after.data.buffer, after.data.byteOffset, width * height);
-	let top = -1, bottom = -1, left = width, right = -1;
-	for (let y = 0; y < height; y++) {
-		const row = y * width;
-		let first = -1, last = -1;
-		for (let x = 0; x < width; x++) {
-			if (a[row + x] !== b[row + x]) { first = x; break; }
-		}
-		if (first === -1) { continue; }
-		for (let x = width - 1; x >= first; x--) {
-			if (a[row + x] !== b[row + x]) { last = x; break; }
-		}
-		if (top === -1) { top = y; }
-		bottom = y;
-		left = Math.min(left, first);
-		right = Math.max(right, last);
-	}
-	if (top === -1) { return { x: 0, y: 0, width: 0, height: 0 }; }
-	return { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
 }
 
 /**
@@ -133,14 +125,6 @@ function crop(image_data, { x, y, width, height }) {
 	return out;
 }
 
-/** @param {Rect} a @param {Rect} b @returns {Rect} */
-function union(a, b) {
-	if (!a.width || !a.height) { return { ...b }; }
-	if (!b.width || !b.height) { return { ...a }; }
-	const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
-	return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
-}
-
 /** Stops being built on another step. @param {object} node @param {Storage} store */
 function drop_base(node, store) {
 	if (store.base) { storage_of.get(store.base)?.dependents.delete(node); }
@@ -149,22 +133,28 @@ function drop_base(node, store) {
 	store.depth = 0;
 }
 
-/** @param {object} node */
+/** @param {object} node @returns {boolean} whether eviction made progress */
 function pack(node) {
 	const index = unpacked.indexOf(node);
-	if (index !== -1) { unpacked.splice(index, 1); }
 	const store = storage_of.get(node);
-	if (!store || !store.raw || typeof pako === "undefined") { return; }
-	if (store.base && store.rect) {
-		// Just what this step changed
-		store.packed = pako.deflate(crop(store.raw, store.rect), { level: 1 });
-		store.raw = null;
-		return;
+	if (!store?.raw) {
+		if (index !== -1) { unpacked.splice(index, 1); }
+		return true;
 	}
-	const bytes = new Uint8Array(store.raw.data.buffer, store.raw.data.byteOffset, store.raw.data.byteLength);
-	if (bytes.byteLength < MIN_PACK_BYTES) { return; }
-	store.packed = pako.deflate(bytes, { level: 1 });
-	store.raw = null;
+	if (typeof pako === "undefined") { return false; }
+	// Even small pictures must remain accounted for until actually packed.
+	// Previously they vanished from the LRU while retaining their raw buffers.
+	try {
+		const bytes = store.base && store.rect ? crop(store.raw, store.rect) :
+			new Uint8Array(store.raw.data.buffer, store.raw.data.byteOffset, store.raw.data.byteLength);
+		store.packed = pako.deflate(bytes, { level: 1 });
+		store.raw = null;
+		if (index !== -1) { unpacked.splice(index, 1); }
+		return true;
+	} catch (error) {
+		console.warn("Could not compress history bitmap; keeping original pixels", error);
+		return false;
+	}
 }
 
 /**
@@ -240,7 +230,7 @@ function note_change_from_parent(node, store) {
 	const depth = (parent_store.base ? parent_store.depth : 0) + 1;
 	if (depth >= KEYFRAME_EVERY) { return; }
 	store.base = parent;
-	store.rect = changed_rect(parent_store.raw, store.raw);
+	store.rect = pixel_dirty_rect(parent_store.raw.data, store.raw.data, store.width, store.height) || { x: 0, y: 0, width: 0, height: 0 };
 	store.depth = depth;
 	parent_store.dependents.add(node);
 }
@@ -325,13 +315,30 @@ export function patch_history_image_data(node, x, y, width, height, data) {
 	const store = storage_of.get(node);
 	const patch = { x, y, width, height, data };
 	if (store && store.packed) {
+		// New pixels supersede any older patch entirely covered by this rectangle.
+		// The caller shares one immutable patch buffer across all history nodes.
+		store.pending = store.pending.filter(older => !rect_contains(patch, older));
 		store.pending.push(patch);
+		const pending_bytes = store.pending.reduce((sum, item) => sum + item.data.byteLength, 0);
+		if (store.pending.length > MAX_PENDING_PATCHES || pending_bytes > store.width * store.height * 8) {
+			// Compact into an independent keyframe so pending patches cannot grow
+			// indefinitely. Compute first, then replace state only on success.
+			try {
+				const rebuilt = pixels_of(node);
+				if (rebuilt) {
+					const packed = pako.deflate(rebuilt.image_data.data, { level: 1 });
+					drop_base(node, store);
+					store.packed = packed;
+					store.pending = [];
+				}
+			} catch (error) { console.warn("Could not compact remote history patches", error); }
+		}
 		return;
 	}
-	const image_data = /** @type {any} */ (node).image_data;
+	// Do not touch the LRU while rebasing every node: this is not a user access.
+	const image_data = store ? store.raw : /** @type {any} */ (node).image_data;
 	if (image_data) { apply_patch(image_data, patch); }
-	// (an unpacked step built on its parent keeps the patched rectangle itself, in case its parent isn't patched)
-	if (store && store.base && store.rect) { store.rect = union(store.rect, { x, y, width, height }); }
+	if (store && store.base && store.rect) { store.rect = union_rect(store.rect, patch); }
 }
 
 /**
@@ -340,7 +347,9 @@ export function patch_history_image_data(node, x, y, width, height, data) {
  * @param {object[]} nodes
  */
 export function history_storage_stats(nodes) {
-	let packed = 0, packed_bytes = 0, unpacked_bytes = 0, deltas = 0;
+	let packed = 0, packed_bytes = 0, unpacked_bytes = 0, deltas = 0, pending_patches = 0;
+	const raw_buffers = new Set();
+	const pending_buffers = new Set();
 	for (const node of nodes) {
 		const store = storage_of.get(node);
 		if (store?.packed) {
@@ -348,7 +357,13 @@ export function history_storage_stats(nodes) {
 			packed_bytes += store.packed.byteLength;
 			if (store.base) { deltas++; }
 		}
-		if (store?.raw) { unpacked_bytes += store.raw.data.byteLength; }
+		if (store?.raw && !raw_buffers.has(store.raw.data)) {
+			raw_buffers.add(store.raw.data); unpacked_bytes += store.raw.data.byteLength;
+		}
+		for (const patch of store?.pending || []) { pending_patches++; pending_buffers.add(patch.data); }
 	}
-	return { nodes: nodes.length, unpacked: unpacked.length, packed, deltas, packed_bytes, unpacked_bytes };
+	const pending_bytes = [...pending_buffers].reduce((sum, data) => sum + data.byteLength, 0);
+	return { nodes: nodes.length, unpacked: unpacked.length, packed, deltas, packed_bytes, unpacked_bytes,
+		pending_patches, pending_bytes, raw_cache_bytes: raw_bytes(),
+		raw_cache_soft_limit: KEEP_RAW_BYTES, raw_cache_hard_limit: MAX_RAW_BYTES };
 }
