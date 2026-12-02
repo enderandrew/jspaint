@@ -1,0 +1,4 @@
+# Phase 1b: host open completion
+The host open API awaits the image open callback, the palette/theme load, or the collage open promise. It returns false on explicit discard cancellation, failed decode, or canceled save. Save As now settles its dialog promise on close; built-in browser and Discord hooks treat AbortError as cancel. The existing W93 launcher can therefore serialize incoming file agents without resolving as soon as a Blob is read.
+
+Test `host-open.test.mjs` covers a successful image open, canceling the dirty-document prompt, and canceling Save As. Third-party save hooks must return a promise that settles after the save callback (as the bundled hooks do). Browser download success remains inherently unverifiable. Full browser tests have not been executed here.

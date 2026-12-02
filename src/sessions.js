@@ -112,6 +112,7 @@ class LocalSession {
 		this.id = session_id;
 		this.ended = false;
 		this.restoring = true;
+		this.restore_failed = false;
 		this.backup_pending = false;
 		const ls_key = `image#${session_id}`;
 		log(`Local storage key: ${ls_key}`);
@@ -124,7 +125,7 @@ class LocalSession {
 		let last_bitmap = null;
 		let warned = false;
 		this.save_image_to_storage_immediately = () => {
-			if (this.ended) { return; }
+			if (this.ended || this.restore_failed) { return; }
 			if (this.restoring) { this.backup_pending = true; return; }
 			if (handle_data_loss()) { return; }
 			try {
@@ -188,8 +189,9 @@ class LocalSession {
 				read_image_file(backup.blob, (error, info) => {
 					if (!is_current()) { return; }
 					if (error) {
+						this.restore_failed = true;
 						loaded();
-						show_error_message("Failed to open image from local storage.", error);
+						show_error_message("Failed to open automatic backup. Save to a new document to preserve the old backup.", error);
 						return;
 					}
 					open_backup(info, backup);
@@ -205,8 +207,9 @@ class LocalSession {
 			}
 		}, error => {
 			if (!is_current()) { return; }
+			this.restore_failed = true;
 			loaded();
-			show_error_message("Failed to retrieve automatic backup.", error);
+			show_error_message("Failed to retrieve automatic backup. Save to a new document to preserve the old backup.", error);
 		});
 		$G.on("session-update.session-hook", () => {
 			this.save_image_to_storage_soon();

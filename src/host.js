@@ -22,7 +22,7 @@ export const offline_worker_available = host_build === "";
  * Opens a picture (or any file Paint opens) from the host.
  * @param {Blob | File | string | URL} input - a File or Blob, or the address of one (a path is on this origin)
  * @param {string} [name] - its file name, for a Blob or an address without one
- * @returns {Promise<boolean>} whether it was read (opening it then goes on as File › Open does)
+ * @returns {Promise<boolean>} whether the file was actually opened (false on failure or cancellation)
  */
 async function jspaint_open(input, name) {
 	try {
@@ -38,11 +38,11 @@ async function jspaint_open(input, name) {
 			const response = await fetch(url);
 			if (!response.ok) { throw new Error(`HTTP ${response.status} for ${url.pathname}`); }
 			const blob = await response.blob();
-			const from_path = decodeURIComponent(url.pathname.split("/").pop() || "");
+			let from_path = url.pathname.split("/").pop() || "";
+			try { from_path = decodeURIComponent(from_path); } catch { /* malformed escape in filename */ }
 			file = new File([blob], name || from_path || "untitled", { type: blob.type });
 		}
-		open_from_file(file);
-		return true;
+		return await open_from_file(file, undefined);
 	} catch (error) {
 		show_error_message(`Couldn't open ${name || (typeof input === "string" ? input : "the file")}.`, error);
 		return false;

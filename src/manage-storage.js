@@ -117,7 +117,7 @@ function manage_storage() {
 			if (k.match(/^image#/)) {
 				let v = localStorage[k];
 				try {
-					if (v[0] === '"') {
+					if (v[0] === '"' || v[0] === "{") {
 						v = JSON.parse(v);
 					}
 				} catch (_error) { /* ignore */ }

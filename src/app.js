@@ -117,7 +117,9 @@ window.systemHookDefaults = {
 			// so limit formats shown to a set that can all be used by their unique file extensions
 			// formats = formats_unique_per_file_extension(formats);
 			// OR, show two dialogs, one for the format and then one for the save location.
-			const { newFileFormatID } = await save_as_prompt({ dialogTitle, defaultFileName, defaultFileFormatID, formats, promptForName: false });
+			const choice = await save_as_prompt({ dialogTitle, defaultFileName, defaultFileFormatID, formats, promptForName: false }).catch(error => { if (error.name === "AbortError") { return null; } throw error; });
+			if (!choice) { return; }
+			const { newFileFormatID } = choice;
 			const new_format = formats.find((format) => format.formatID === newFileFormatID);
 			const blob = await getBlob(new_format && new_format.formatID);
 			formats = [new_format];
@@ -223,7 +225,9 @@ window.systemHookDefaults = {
 			});
 		} else {
 
-			const { newFileName, newFileFormatID } = await save_as_prompt({ dialogTitle, defaultFileName, defaultFileFormatID, formats });
+			const choice = await save_as_prompt({ dialogTitle, defaultFileName, defaultFileFormatID, formats }).catch(error => { if (error.name === "AbortError") { return null; } throw error; });
+			if (!choice) { return; }
+			const { newFileName, newFileFormatID } = choice;
 			const blob = await getBlob(newFileFormatID);
 			saveAs(blob, newFileName);
 			savedCallbackUnreliable?.({

@@ -986,11 +986,13 @@ async function load_image_from_uri(uri) {
  * @param {boolean} [into_existing_session]
  * @param {boolean} [from_session_load]
  * @param {() => boolean} [is_current] - guard asynchronous document restoration
+ * @param {(error: Error) => void} [failed]
  */
-function open_from_image_info(info, callback, canceled, into_existing_session, from_session_load, is_current = () => true) {
+function open_from_image_info(info, callback, canceled, into_existing_session, from_session_load, is_current = () => true, failed = error => { throw error; }) {
 	if (!is_current()) { canceled?.(); return; }
 	are_you_sure(({ canvas_modified_while_loading } = {}) => {
 		if (!is_current()) { canceled?.(); return; }
+		try {
 		deselect();
 		cancel();
 
@@ -1036,6 +1038,7 @@ function open_from_image_info(info, callback, canceled, into_existing_session, f
 		update_title();
 
 		callback?.();
+		} catch (error) { failed(error); }
 	}, canceled, from_session_load);
 }
 
@@ -1045,45 +1048,54 @@ function open_from_image_info(info, callback, canceled, into_existing_session, f
  * @param {UserFileHandle} source_file_handle
  */
 function open_from_file(file, source_file_handle) {
-	// The browser isn't very smart about MIME types.
-	// It seems to look at the file extension, but not the actual file contents.
-	// This is particularly problematic for files with no extension, where file.type gives an empty string.
-	// And the File Access API currently doesn't let us automatically append a file extension,
-	// so the user is likely to end up with files with no extension.
-	// It's better to look at the file content to determine file type.
-	// We do this for image files in read_image_file, and palette files in AnyPalette.js.
-
+	if (!file) { return Promise.resolve(false); }
 	if (file instanceof File && file.name.match(/\.theme(pack)?$/i)) {
-		file.text().then(load_theme_from_text, (error) => {
+		return file.text().then(text => load_theme_from_text(text), error => {
 			show_error_message(localize("Paint cannot open this file."), error);
+			return false;
 		});
-		return;
 	}
 	if (file.type === HTML_FORMAT_ID || (file instanceof File && /\.html?$/i.test(file.name))) {
-		open_collage_from_file(file);
-		return;
+		return open_collage_from_file(file).catch(error => {
+			show_error_message(localize("Paint cannot open this file."), error);
+			return false;
+		});
 	}
-	// Try loading as an image file first, then as a palette file, but show a combined error message if both fail.
-	read_image_file(file, (as_image_error, image_info) => {
-		if (as_image_error) {
-			// Not a picture: maybe a palette (the palette library loads the first time it's needed)
-			load_anypalette().then(() => {
-				AnyPalette.loadPalette(file, (as_palette_error, new_palette) => {
-					if (as_palette_error) {
-						show_file_format_errors({ as_image_error, as_palette_error });
-						return;
-					}
-					palette = new_palette.map((color) => color.toString());
-					$colorbox.rebuild_palette();
-					window.console?.log(`Loaded palette: ${palette.map(() => "%c█").join("")}`, ...palette.map((color) => `color: ${color};`));
-				});
-			}, (load_error) => {
-				show_file_format_errors({ as_image_error, as_palette_error: load_error });
+	// A file agent needs the result of the actual open, not just the end of
+	// reading the Blob. Preserve the original palette fallback.
+	return new Promise(resolve => {
+		const fail = error => {
+			show_error_message(localize("Paint cannot open this file."), error);
+			resolve(false);
+		};
+		try {
+			read_image_file(file, (as_image_error, image_info) => {
+				if (as_image_error) {
+					load_anypalette().then(() => {
+						AnyPalette.loadPalette(file, (as_palette_error, new_palette) => {
+							if (as_palette_error) {
+								show_file_format_errors({ as_image_error, as_palette_error });
+								resolve(false);
+								return;
+							}
+							try {
+								palette = new_palette.map(color => color.toString());
+								$colorbox.rebuild_palette();
+								resolve(true);
+							} catch (error) { fail(error); }
+						});
+					}).catch(load_error => {
+						show_file_format_errors({ as_image_error, as_palette_error: load_error });
+						resolve(false);
+					});
+					return;
+				}
+				try {
+					image_info.source_file_handle = source_file_handle;
+					open_from_image_info(image_info, () => resolve(true), () => resolve(false), false, false, () => true, fail);
+				} catch (error) { fail(error); }
 			});
-			return;
-		}
-		image_info.source_file_handle = source_file_handle;
-		open_from_image_info(image_info);
+		} catch (error) { fail(error); }
 	});
 }
 
@@ -1119,13 +1131,14 @@ function load_theme_from_text(fileText) {
 	var cssProperties = parseThemeFileString(fileText);
 	if (!cssProperties) {
 		show_error_message(localize("Paint cannot open this file."));
-		return;
+		return false;
 	}
 	applyCSSProperties(cssProperties, { recurseIntoIframes: true });
 
 	window.themeCSSProperties = cssProperties;
 
 	$G.triggerHandler("theme-load");
+	return true;
 }
 
 function file_new() {
@@ -1232,17 +1245,17 @@ async function confirm_overwrite_capability() {
 }
 
 
-function file_save(maybe_saved_callback = () => { }, update_from_saved = true) {
+function file_save(maybe_saved_callback = () => { }, update_from_saved = true, canceled = () => {}) {
 	deselect();
 	// store and use file handle at this point in time, to avoid race conditions
 	const save_file_handle = system_file_handle;
 	if (save_file_handle && typeof save_file_handle === "object" && typeof save_file_handle.site_page === "string") {
 		// A page opened from (or saved to) My Site: Save puts it back on the site (my-site.js).
-		save_page_to_site(save_file_handle.site_page, "ctrl_s").then((ok) => { if (ok) { maybe_saved_callback(); } });
+		save_page_to_site(save_file_handle.site_page, "ctrl_s").then(ok => { if (ok) { maybe_saved_callback(); } else { canceled(); } }, () => canceled());
 		return;
 	}
 	if (!save_file_handle || file_name.match(/\.(svg|pdf)$/i)) {
-		return file_save_as(maybe_saved_callback, update_from_saved);
+		return file_save_as(maybe_saved_callback, update_from_saved, file_format, canceled);
 	}
 	write_image_file(main_canvas, file_format, async (blob) => {
 		// An error may be shown by `systemHooks.writeBlobToHandle`,
@@ -1270,26 +1283,30 @@ function file_save(maybe_saved_callback = () => { }, update_from_saved = true) {
 				update_from_saved_file(blob);
 			}
 			maybe_saved_callback();
-		}
-	});
+		} else { canceled(); }
+	}, canceled);
 }
 
-function file_save_as(maybe_saved_callback = () => { }, update_from_saved = true, format_id = file_format) {
+async function file_save_as(maybe_saved_callback = () => { }, update_from_saved = true, format_id = file_format, canceled = () => {}) {
 	deselect();
-	systemHooks.showSaveFileDialog({
+	let completed = false;
+	try {
+	await systemHooks.showSaveFileDialog({
 		dialogTitle: localize("Save As"),
 		formats: image_formats,
 		defaultFileName: format_id === HTML_FORMAT_ID ? file_name.replace(/\.(bmp|dib|a?png|gif|jpe?g|jpe|jfif|tiff?|webp|raw|html?)$/i, "") + ".html" : file_name,
 		defaultPath: typeof system_file_handle === "string" ? system_file_handle : null,
 		defaultFileFormatID: format_id,
 		getBlob: (new_file_type) => {
-			return new Promise((resolve) => {
+			return new Promise((resolve, reject) => {
 				write_image_file(main_canvas, new_file_type, (blob) => {
 					resolve(blob);
-				});
+				}, reject);
 			});
 		},
 		savedCallbackUnreliable: ({ newFileName, newFileFormatID, newFileHandle, newBlob }) => {
+			if (completed) { return; }
+			completed = true;
 			saved = true;
 			system_file_handle = newFileHandle;
 			file_name = newFileName;
@@ -1301,6 +1318,10 @@ function file_save_as(maybe_saved_callback = () => { }, update_from_saved = true
 			}
 		},
 	});
+	} catch (error) {
+		if (error?.name !== "AbortError") { show_error_message(localize("Failed to save document."), error); }
+	}
+	if (!completed) { completed = true; canceled(); }
 }
 
 function file_print() {
@@ -1349,7 +1370,7 @@ function are_you_sure(action, canceled, from_session_load) {
 			if (result === "save") {
 				file_save(() => {
 					action();
-				}, false);
+				}, false, canceled);
 			} else if (result === "discard") {
 				action({ canvas_modified_while_loading: true });
 			} else {
@@ -1385,7 +1406,7 @@ function are_you_sure(action, canceled, from_session_load) {
 			if (result === "save") {
 				file_save(() => {
 					action();
-				}, false);
+				}, false, canceled);
 			} else if (result === "discard") {
 				action();
 			} else {
@@ -3848,7 +3869,7 @@ function save_as_prompt({
 	formats,
 	promptForName = true,
 }) {
-	return new Promise((resolve) => {
+	return new Promise((resolve, reject) => {
 		const $w = $DialogWindow(dialogTitle);
 		$w.addClass("save-as");
 
@@ -3950,7 +3971,10 @@ function save_as_prompt({
 		// and initially
 		update_extension_from_file_type(false);
 
+		let accepted = false;
+		$w.on("close", () => { if (!accepted) { reject(new DOMException("Save canceled", "AbortError")); } });
 		const $save = $w.$Button(localize("Save"), () => {
+			accepted = true;
 			$w.close();
 			update_extension_from_file_type(true);
 			resolve({
@@ -3958,9 +3982,7 @@ function save_as_prompt({
 				newFileFormatID: String($file_type.val()),
 			});
 		}, { type: "submit" });
-		$w.$Button(localize("Cancel"), () => {
-			$w.close();
-		});
+		$w.$Button(localize("Cancel"), () => { $w.close(); });
 
 		$w.center();
 		// For mobile devices with on-screen keyboards, move the window to the top
@@ -3983,7 +4005,8 @@ function save_as_prompt({
  * @param {string} mime_type - The MIME type of the image file.
  * @param {(Blob)=> void} blob_callback - This function is called with the blob, or may never be called if there is an error.
  */
-function write_image_file(canvas, mime_type, blob_callback) {
+function write_image_file(canvas, mime_type, blob_callback, failed = () => {}) {
+	try {
 	canvas = ai_mode_canvas_for_saving(canvas); // AI Mode: save the blank areas as white, not transparent
 	const ctx = canvas.getContext("2d");
 	const bmp_match = mime_type.match(/^image\/(?:x-)?bmp\s*(?:-(\d+)bpp)?/);
@@ -3993,13 +4016,14 @@ function write_image_file(canvas, mime_type, blob_callback) {
 			blob_callback(new Blob([html], { type: HTML_FORMAT_ID }));
 		}, (error) => {
 			show_error_message("Failed to save the web page.", error);
+			failed(error);
 		});
 	} else if (bmp_match) {
 		const file_content = encodeBMP(ctx.getImageData(0, 0, canvas.width, canvas.height), parseInt(bmp_match[1] || "24", 10));
 		const blob = new Blob([file_content]);
 		sanity_check_blob(blob, () => {
 			blob_callback(blob);
-		});
+		}, undefined, true, failed);
 	} else if (mime_type === "image/png") {
 		// UPNG.js gives better compressed PNGs than the built-in browser PNG encoder
 		// In fact you can use it as a minifier! http://upng.photopea.com/
@@ -4008,7 +4032,7 @@ function write_image_file(canvas, mime_type, blob_callback) {
 		const blob = new Blob([array_buffer]);
 		sanity_check_blob(blob, () => {
 			blob_callback(blob);
-		});
+		}, undefined, true, failed);
 	} else if (mime_type === "image/tiff") {
 		const image_data = ctx.getImageData(0, 0, canvas.width, canvas.height);
 		const metadata = {
@@ -4020,9 +4044,10 @@ function write_image_file(canvas, mime_type, blob_callback) {
 			const blob = new Blob([array_buffer]);
 			sanity_check_blob(blob, () => {
 				blob_callback(blob);
-			});
+			}, undefined, true, failed);
 		}, (error) => {
 			show_error_message(localize("Failed to save document."), error);
+			failed(error);
 		});
 	} else {
 		canvas.toBlob((blob) => {
@@ -4030,9 +4055,10 @@ function write_image_file(canvas, mime_type, blob_callback) {
 			const png_magic_bytes = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 			sanity_check_blob(blob, () => {
 				blob_callback(blob);
-			}, png_magic_bytes, mime_type === "image/png");
+			}, png_magic_bytes, mime_type === "image/png", failed);
 		}, mime_type);
 	}
+	} catch (error) { show_error_message(localize("Failed to save document."), error); failed(error); }
 }
 
 /**
@@ -4288,8 +4314,8 @@ function save_selection_to_file() {
  * @param {number[]} [magic_number_bytes]
  * @param {boolean} [magic_wanted]
  */
-function sanity_check_blob(blob, okay_callback, magic_number_bytes, magic_wanted = true) {
-	if (blob.size > 0) {
+function sanity_check_blob(blob, okay_callback, magic_number_bytes, magic_wanted = true, failed = () => {}) {
+	if (blob?.size > 0) {
 		if (magic_number_bytes) {
 			blob.arrayBuffer().then((arrayBuffer) => {
 				const file_bytes = new Uint8Array(arrayBuffer);
@@ -4311,15 +4337,18 @@ function sanity_check_blob(blob, okay_callback, magic_number_bytes, magic_wanted
 								"Your browser does not support writing images in this file format.",
 						iconID: "error",
 					});
+					failed(new Error("Unexpected file format"));
 				}
 			}, (error) => {
 				show_error_message(localize("An unknown error has occurred."), error);
+				failed(error);
 			});
 		} else {
 			okay_callback();
 		}
 	} else {
 		show_error_message(localize("Failed to save document."));
+		failed(new Error("Empty image blob"));
 	}
 }
 

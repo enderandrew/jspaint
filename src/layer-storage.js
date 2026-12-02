@@ -108,9 +108,7 @@ function blob_to_data_url(blob) {
 }
 
 /**
- * Saves the current layers alongside the session's bitmap (or removes the sidecar when there are none).
- * @param {string} session_id
- * @param {(error?: Error) => void} [callback]
+ * Captures an immutable snapshot of the current layers (null when there are none).
  */
 function capture_layers_sidecar() {
 	const stickers = snapshot_stickers();
@@ -347,8 +345,11 @@ function read_document_backup(session_id) {
 	return backup_queue.run(session_id, async () => {
 		let pair;
 		let db_error;
-		try { pair = await read_pair(await open_db(), session_id); }
+		let db;
+		try { db = await open_db(); }
 		catch (error) { db_error = error; }
+		// A failed read of an opened database is not evidence that it is empty.
+		if (db) { pair = await read_pair(db, session_id); }
 		let legacy;
 		try { legacy = local_record(backup_key(session_id)); }
 		catch (error) { if (!pair) { throw db_error || error; } }
