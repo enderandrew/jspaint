@@ -14,8 +14,8 @@ import { pixel_dirty_rect, union_rect, rect_contains } from "./dirty-regions.js"
 //    so rebuilding a picture never has to go back more than that many steps.
 //  - Nothing else has to change: `node.image_data` is a property that rebuilds the step when it's read (and keeps
 //    it until it's the least recently used again).
-//  - Packing happens when the browser is idle, for steps past the first few; a loop that reads many steps
-//    (an animated GIF of the history, say) packs synchronously past a hard limit, so memory stays bounded there too.
+//  - Packing happens when the browser is idle, for steps past the count or byte target. A loop that reads many
+//    steps packs synchronously past the hard target, except for the currently active/requested bitmap.
 //  - Live editing changes a rectangle of every step at once: patch_history_image_data() queues it on packed steps,
 //    to be applied when they're rebuilt, instead of unpacking them all. (Every step gets the same patch, so a step
 //    rebuilt from its parent is still right.)

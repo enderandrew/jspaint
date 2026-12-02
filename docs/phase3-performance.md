@@ -16,3 +16,7 @@ Run npm run test:performance and npm test. The browser suite includes performanc
 ## Deliberate limitations
 
 No full browser benchmark or build was run in the connector environment. The history budgets apply to raw cached bitmap data only: compressed history, selection snapshots, retained pending PNGs and temporary allocations are separate. Compression is still synchronous (usually idle); worker offload, comprehensive tool-level dirty tracking, global history pruning and ACK-aware asynchronous WebSocket sending remain follow-up work. The existing Undo tree is preserved rather than silently truncating it.
+
+## Verification performed during implementation
+
+The committed source parsed successfully in the connector's JavaScript runtime. Direct checks of the pure helpers passed (dirty rectangle including alpha/unaligned data, edge tiles, bounded concurrency, rectangle union/containment). History reconstruction, small-image eviction, repeated remote patches and cache reset passed with a mock identity codec. These are not substitutes for the real browser/pako regression suite; run the added Playwright coverage and CI before deploying.

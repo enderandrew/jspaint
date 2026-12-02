@@ -65,6 +65,8 @@ export async function map_bounded(items, concurrency, task) {
 			catch (error) { failed = true; throw error; }
 		}
 	}
-	await Promise.all(Array.from({length: Math.min(concurrency, items.length)}, worker));
+	const settled = await Promise.allSettled(Array.from({length: Math.min(concurrency, items.length)}, worker));
+	const rejected = settled.find(result => result.status === "rejected");
+	if (rejected?.status === "rejected") { throw rejected.reason; }
 	return results;
 }

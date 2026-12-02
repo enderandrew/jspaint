@@ -150,7 +150,7 @@ export function decode_tile(uri) {
 }
 
 /**
- * A quick fingerprint of a picture's pixels (FNV-1a over 32-bit pixels), to tell whether it changed since last time.
+ * A quick, non-cryptographic two-lane fingerprint of a picture's pixels, to detect changes.
  * @param {ImageData} image_data
  * @returns {string}
  */

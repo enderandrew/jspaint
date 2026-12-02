@@ -35,6 +35,11 @@ jobs:
 
       - run: npm ci
 
+      - name: Performance and backup unit tests
+        run: |
+          npm run test:performance
+          node --test test/backup-queue.test.mjs
+
       - name: Lint
         run: npm run lint
 

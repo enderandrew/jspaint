@@ -760,13 +760,6 @@ async function sync_local_changes() {
 }
 
 /**
- * The bounding box of the pixels that differ, or null.
- * @param {Uint8ClampedArray} before
- * @param {Uint8ClampedArray} after
- * @param {number} width
- * @param {number} height
- */
-/**
  * @param {number} x @param {number} y @param {number} width @param {number} height
  * @param {boolean} reset - first band of a full picture
  * @param {string} label - what the history calls it

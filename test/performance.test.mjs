@@ -37,4 +37,10 @@ test("bounded operations preserve order and do not exceed concurrency", async ()
 	assert.deepEqual(values,[10,8,6,4,2,0]); assert.equal(peak,2);
 	await assert.rejects(map_bounded([0],0,()=>0),RangeError);
 	await assert.rejects(map_bounded([0,1,2],1,value=>{if(value===1)throw Error("test");return value;}),/test/);
+	let finished = false;
+	await assert.rejects(map_bounded([0,1,2],2,async value=>{
+		if(value===0)throw Error("first");
+		await new Promise(resolve=>setTimeout(resolve,5)); finished=true;
+	}),/first/);
+	assert.equal(finished,true,"wait for in-flight work before rejecting");
 });
