@@ -1,5 +1,5 @@
 // @ts-check
-/* global $status_text, main_canvas, selection */
+/* global $status_text */
 
 // Image > Defragment Canvas: a parody of the Windows 98 Disk Defragmenter, for your picture.
 // A dialog shows the picture as a grid of "clusters" and shuffles them into order, with a progress bar that
@@ -176,14 +176,14 @@ export function show_defragment_dialog() {
 			if (!sorted || canceled || !target.is_current()) { if (!canceled) { $w.close(); } return; }
 			$progress.attr("value",100);
 			$percent.text("100% complete");
-			$w.close();
 			const width = target.width, height = target.height;
 		apply_image_transformation({
 			name: "Defragment Canvas",
 			icon: get_help_folder_icon("p_invert.png"),
-		}, (original_canvas, _original_ctx, _new_canvas, new_ctx) => {
+		}, (_original_canvas, _original_ctx, _new_canvas, new_ctx) => {
 			new_ctx.putImageData(sorted, 0, 0);
 		});
+		$w.close();
 		const pixels = (width * height).toLocaleString("en-US");
 		$status_text.text(`Defragmentation complete. ${pixels} pixels are now contiguous. 0 bytes freed.`);
 		showMessageBox({

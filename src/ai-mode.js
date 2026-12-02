@@ -209,6 +209,7 @@ export async function start_ai_mode({ different = false } = {}) {
 		abandon();
 		claim_parody_ink("ai", () => stop_ai_mode());
 		starting = true;
+		try {
 		deselect();
 		cancel();
 		$G.triggerHandler("session-update"); // autosave the old document
@@ -240,7 +241,6 @@ export async function start_ai_mode({ different = false } = {}) {
 
 		main_canvas.style.background = "#fff"; // the blank areas show as a white canvas, not a transparency checkerboard
 		update_title();
-		starting = false;
 		$canvas_area.trigger("resize");
 		$G.triggerHandler("history-update");
 		$G.triggerHandler("session-update");
@@ -254,6 +254,12 @@ export async function start_ai_mode({ different = false } = {}) {
 				message: "AI Mode is on.\n\nUse any tool and our state-of-the-art neural brush will turn your strokes into a masterpiece. No talent required!",
 			});
 		}
+		} catch (error) {
+			stop_ai_mode(false);
+			release_parody_ink("ai");
+			$("body").removeClass("ai-mode");
+			show_error_message("AI Mode failed to start.",error);
+		} finally { starting = false; }
 	}, abandon);
 }
 

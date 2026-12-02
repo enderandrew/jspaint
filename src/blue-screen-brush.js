@@ -1,5 +1,5 @@
 // @ts-check
-/* global $status_text, brush_size:writable, current_history_node, main_ctx, selected_colors */
+/* global $status_text, brush_size:writable, current_history_node, root_history_node, main_ctx, selected_colors */
 
 // Colors > Blue Screen Brush: paint with the Blue Screen of Death.
 // Turning it on picks the Brush and makes the colors a pattern of the old Windows "fatal exception" screen,
@@ -42,6 +42,7 @@ let brush_size_before = 0;
 let strokes = 0;
 /** @type {object | null} */
 let last_history_node = null;
+let active_document = null;
 /** @type {HTMLElement | null} */
 let $crash = null;
 let crash_task = parody_task();
@@ -92,9 +93,10 @@ export function start_blue_screen_brush() {
 	strokes = 0;
 	last_history_node = current_history_node;
 	colors_before = { foreground: selected_colors.foreground, background: selected_colors.background, ternary: selected_colors.ternary };
-	active = true;
-	select_tool(get_tool_by_id(TOOL_BRUSH));
 	brush_size_before = brush_size;
+	select_tool(get_tool_by_id(TOOL_BRUSH));
+	active_document = root_history_node;
+	active = true;
 	brush_size = Math.max(brush_size, BRUSH_SIZE);
 	use_blue_screen_colors();
 	$status_text.text("Blue Screen Brush: paint responsibly. This brush has performed an illegal operation and will be shut down. Eventually.");
@@ -107,14 +109,16 @@ export function stop_blue_screen_brush(restore_colors = true) {
 	release_parody_ink("blue-screen");
 	activation_task.cancel();
 	dismiss_crash();
+	const old_pattern = pattern;
 	pattern = null;
 	if (restore_colors && colors_before) {
-		selected_colors.foreground = colors_before.foreground;
-		selected_colors.background = colors_before.background;
-		selected_colors.ternary = colors_before.ternary;
+		for (const slot of /** @type {const} */ (["foreground","background","ternary"])) {
+			if (root_history_node === active_document || selected_colors[slot] === old_pattern) { selected_colors[slot] = colors_before[slot]; }
+		}
 		$G.trigger("option-changed");
 	}
 	colors_before = null;
+	active_document = null;
 	if (brush_size_before) {
 		brush_size = brush_size_before;
 		brush_size_before = 0;
@@ -199,7 +203,7 @@ $G.on("option-changed", () => {
 $G.on("history-update", () => {
 	const previous = last_history_node;
 	last_history_node = current_history_node;
-	if (active && previous && current_history_node !== previous && !current_history_node.parent) {
+	if (active && root_history_node !== active_document) {
 		stop_blue_screen_brush(); return;
 	}
 	if (!active || !previous || current_history_node.parent !== previous) { return; } // only new steps (or redo), not undo

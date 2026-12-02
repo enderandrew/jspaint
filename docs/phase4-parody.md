@@ -9,3 +9,5 @@
 - Assistant delayed hide/therapy timers are canceled on a new activation, and idle nudges pause while the document is hidden. Other menu-joke progress timers are canceled on close.
 
 Run npm run test:parody and npm test. Updated AI Mode/Prompt fixtures serve a test catalog. The enhancement regression now expects the history-aware count. Full Playwright and actual production builds have not been run here. Target guards check document/history/selection identity and dimensions; they are not a general pixel revision tracker. Worker errors can fall back to synchronous sorting. Windows 93 host-specific minimize/close lifecycle integration remains Phase 5.
+
+The production bundler deliberately keeps defragment-sort.js as a standalone shared module so the worker never imports a DOM-dependent facade. The bundler fixture checks that the original file remains intact.

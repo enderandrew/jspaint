@@ -109,7 +109,8 @@ export async function optimize_production(dist, { profile = "pages" } = {}) {
 					if (relative.startsWith(".." + path.sep) || relative === ".." || path.isAbsolute(relative)) {
 						throw new Error("Import escapes production root: " + args.path);
 					}
-					if (args.kind === "dynamic-import" || path.dirname(file) !== src || file === early_bundle) {
+					// The defragment worker imports this DOM-free module directly. Never replace it with a main-thread facade.
+					if (args.kind === "dynamic-import" || path.dirname(file) !== src || file === early_bundle || path.basename(file) === "defragment-sort.js") {
 						return { path: path_from_bundle(file), external: true };
 					}
 					if (early_facades.has(file)) {
