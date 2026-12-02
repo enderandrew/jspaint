@@ -12,7 +12,7 @@ const bytes = value => Buffer.byteLength(value, "utf8");
 const hash = value => createHash("sha256").update(value).digest("hex").slice(0, 16);
 const quote = JSON.stringify;
 
-function esbuild_api() {
+export function esbuild_api() {
 	try { return require_tools("esbuild"); }
 	catch (error) {
 		throw new Error("Optimized builds require npm run setup:bundler first.", { cause: error });

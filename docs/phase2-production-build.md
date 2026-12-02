@@ -49,7 +49,7 @@ later are still separate. The build reports actual output sizes, not benchmarks.
 This runs a small bundling fixture (startup order, live binding identity, lazy imports) and
 Playwright against unbundled, optimized Pages and optimized Windows 93. It checks startup
 resource counts, host marker, real PNG open, drawing, undo/redo and original export identity.
-The manual Production build validation workflow runs these checks without deploying anything.
+The manual CI workflow invokes Production build validation as an independent job, without deploying anything. Select the reliability branch in Actions > CI > Run workflow. The standalone validation workflow is also available once it exists on the default branch.
 The existing npm test suite should still be run on the unbundled source.
 
 Important: optimized browser builds have not yet been executed in the connector environment.

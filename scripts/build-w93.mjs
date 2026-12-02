@@ -26,6 +26,9 @@ import { parse_build_arguments } from "./build-arguments.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const { directory, optimized } = parse_build_arguments(process.argv.slice(2), "w93-dist");
 const dist = path.resolve(root, directory);
+// Check the tool before replacing a previously generated output directory.
+const optimizer = optimized ? await import("./optimize-production.mjs") : null;
+if (optimizer) { optimizer.esbuild_api(); }
 
 execFileSync(process.execPath, [path.join(root, "scripts/build-pages.mjs"), dist], { stdio: "inherit" });
 
@@ -54,7 +57,6 @@ fs.writeFileSync(index_path, html);
 
 console.log(`${path.relative(root, dist)}: for Windows 93 (no Firebase, no service worker, 'unsafe-eval' allowed, with app.manifest.json5)`);
 
-if (optimized) {
-	const { optimize_production } = await import("./optimize-production.mjs");
-	await optimize_production(dist, { profile: "windows93" });
+if (optimizer) {
+	await optimizer.optimize_production(dist, { profile: "windows93" });
 }

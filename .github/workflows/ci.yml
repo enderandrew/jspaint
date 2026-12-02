@@ -78,3 +78,6 @@ jobs:
 
       - name: Dry-run the sites Worker
         run: npx wrangler deploy --dry-run -c sites/wrangler.jsonc
+
+  production-build:
+    uses: ./.github/workflows/production-build.yml
