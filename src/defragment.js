@@ -10,39 +10,18 @@ import { $DialogWindow } from "./$ToolWindow.js";
 import { E, get_help_folder_icon, make_canvas } from "./helpers.js";
 import { apply_image_transformation } from "./image-manipulation.js";
 import { showMessageBox } from "./msgbox.js";
+import { show_error_message } from "./functions.js";
+import { capture_parody_target, parody_task } from "./parody-lifecycle.js";
+import { cluster_key, FREE_SPACE, sort_cluster_pixels } from "./defragment-sort.js";
+export { cluster_key } from "./defragment-sort.js";
 
 const GRID_COLUMNS = 48;
 const GRID_ROWS = 18;
 const CELL = 8; // px per cluster in the dialog
 const DURATION = 5000; // ms to sort the clusters
 const STALL = 1200; // ms stuck at 99%, for authenticity
-const FREE_SPACE = 0xffff;
 
 let busy = false;
-
-/**
- * The sort key for a color: by hue (in 24 bands, grays first), then lightness; white and transparent pixels are free space, last.
- * @param {number} r
- * @param {number} g
- * @param {number} b
- * @param {number} a
- */
-export function cluster_key(r, g, b, a) {
-	if (a < 128 || (r > 245 && g > 245 && b > 245)) { return FREE_SPACE; }
-	const max = Math.max(r, g, b);
-	const min = Math.min(r, g, b);
-	const lightness = (max + min) >> 1;
-	if (max - min < 24) { return lightness; } // grays, dark to light
-	let hue;
-	if (max === r) {
-		hue = ((g - b) / (max - min) + 6) % 6;
-	} else if (max === g) {
-		hue = (b - r) / (max - min) + 2;
-	} else {
-		hue = (r - g) / (max - min) + 4;
-	}
-	return 256 * (1 + Math.floor(hue * 4)) + lightness;
-}
 
 /**
  * Sorts the pixels of a canvas by cluster_key(), into another canvas of the same size.
@@ -51,18 +30,7 @@ export function cluster_key(r, g, b, a) {
  */
 export function defragment_pixels(source, target_ctx) {
 	const image_data = source.ctx.getImageData(0, 0, source.width, source.height);
-	const pixels = new Uint32Array(image_data.data.buffer);
-	const bytes = image_data.data;
-	// pack the key above the 32-bit pixel in a float64, so a plain numeric sort does it (stable and fast)
-	const packed = new Float64Array(pixels.length);
-	for (let i = 0; i < pixels.length; i++) {
-		const key = cluster_key(bytes[i * 4], bytes[i * 4 + 1], bytes[i * 4 + 2], bytes[i * 4 + 3]);
-		packed[i] = key * 4294967296 + pixels[i];
-	}
-	packed.sort();
-	for (let i = 0; i < pixels.length; i++) {
-		pixels[i] = packed[i] % 4294967296;
-	}
+	sort_cluster_pixels(image_data.data);
 	target_ctx.putImageData(image_data, 0, 0);
 }
 
@@ -85,10 +53,42 @@ function read_clusters(source) {
 	return clusters;
 }
 
+/** @param {ReturnType<typeof capture_parody_target>} target @param {AbortSignal} signal */
+async function compute_sorted(target, signal) {
+	const read = () => target.canvas.ctx.getImageData(0,0,target.width,target.height);
+	if (signal.aborted || !target.is_current()) { return null; }
+	// Transfer the pixel buffer, so worker processing doesn't clone the bitmap.
+	let worker;
+	try {
+		worker = new Worker(new URL("src/defragment-worker.js", document.baseURI), {type:"module"});
+		const data = read();
+		const buffer = await new Promise((resolve,reject)=>{
+			const abort=()=>reject(new DOMException("Canceled","AbortError"));
+			signal.addEventListener("abort",abort,{once:true});
+			worker.onmessage=event=>{
+				signal.removeEventListener("abort",abort);
+				if (event.data.error) { reject(new Error(event.data.error)); }
+				else { resolve(event.data.buffer); }
+			};
+			worker.onerror=event=>{ event.preventDefault(); signal.removeEventListener("abort",abort); reject(new Error("Defragment worker unavailable")); };
+			worker.postMessage({buffer:data.data.buffer},[data.data.buffer]);
+		});
+		if (signal.aborted || !target.is_current()) { return null; }
+		return new ImageData(new Uint8ClampedArray(buffer),target.width,target.height);
+	} catch (error) {
+		if (signal.aborted || !target.is_current()) { return null; }
+		// Browser/file-protocol/worker restrictions: preserve the effect with a synchronous fallback.
+		console.warn("Defragment worker unavailable; using local sorting",error);
+		const data=read(); sort_cluster_pixels(data.data); return data;
+	} finally { worker?.terminate(); }
+}
+
 export function show_defragment_dialog() {
 	if (busy) { return; }
 	busy = true;
-	const source = selection ? selection.source_canvas : main_canvas;
+	const target = capture_parody_target();
+	const source = target.canvas;
+	const task = parody_task();
 	const clusters = read_clusters(source);
 	const total = clusters.length;
 	const target_order = [...clusters].sort((a, b) => a.key - b.key);
@@ -109,9 +109,11 @@ export function show_defragment_dialog() {
 	const $progress = $(E("progress")).attr({ max: 100, value: 0 }).css({ width: "100%" }).appendTo($w.$main);
 	const $percent = $(E("p")).css({ margin: 0 }).text("0% complete").appendTo($w.$main);
 	let canceled = false;
+	let finishing = false;
 	$w.$Button("Stop", () => { $w.close(); });
 	$w.on("close", () => {
 		canceled = true;
+		task.cancel();
 		busy = false;
 	});
 	$w.center();
@@ -138,6 +140,7 @@ export function show_defragment_dialog() {
 	let stalled_at = 0;
 	const tick = () => {
 		if (canceled) { return; }
+		if (!target.is_current()) { $w.close(); return; }
 		const elapsed = performance.now() - started;
 		const goal = Math.min(total, Math.ceil(total * Math.min(1, elapsed / DURATION)));
 		let reading = -1;
@@ -156,27 +159,30 @@ export function show_defragment_dialog() {
 		$percent.text(`${percent}% complete`);
 		$status.text(placed < total ? `Defragmenting file system... cluster ${placed.toLocaleString("en-US")} of ${total.toLocaleString("en-US")}` : "Almost done...");
 		if (placed < total) {
-			setTimeout(tick, 50);
+			task.later(tick, 50);
 			return;
 		}
 		stalled_at ||= performance.now();
 		if (performance.now() - stalled_at < STALL) {
-			setTimeout(tick, 100);
+			task.later(tick, 100);
 			return;
 		}
-		$progress.attr("value", 100);
-		$percent.text("100% complete");
-		finish();
+		if (!finishing) { finishing = true; void finish(); }
 	};
-	const finish = () => {
-		$w.close();
-		const width = source.width;
-		const height = source.height;
+	const finish = async () => {
+		$status.text("Optimizing pixel clusters...");
+		try {
+			const sorted = await compute_sorted(target,task.signal);
+			if (!sorted || canceled || !target.is_current()) { if (!canceled) { $w.close(); } return; }
+			$progress.attr("value",100);
+			$percent.text("100% complete");
+			$w.close();
+			const width = target.width, height = target.height;
 		apply_image_transformation({
 			name: "Defragment Canvas",
 			icon: get_help_folder_icon("p_invert.png"),
 		}, (original_canvas, _original_ctx, _new_canvas, new_ctx) => {
-			defragment_pixels(/** @type {HTMLCanvasElement & { ctx: CanvasRenderingContext2D }} */ (original_canvas), new_ctx);
+			new_ctx.putImageData(sorted, 0, 0);
 		});
 		const pixels = (width * height).toLocaleString("en-US");
 		$status_text.text(`Defragmentation complete. ${pixels} pixels are now contiguous. 0 bytes freed.`);
@@ -185,7 +191,10 @@ export function show_defragment_dialog() {
 			iconID: "info",
 			message: `Defragmentation of your picture is complete.\n\nAll ${pixels} pixels are now stored contiguously, for faster access. You may notice a slight change in appearance.`,
 		});
+		} catch (error) {
+			if (!task.signal.aborted) { $w.close(); show_error_message("Defragmentation failed.",error); }
+		}
 	};
 	draw();
-	setTimeout(tick, 400);
+	task.later(tick, 400);
 }

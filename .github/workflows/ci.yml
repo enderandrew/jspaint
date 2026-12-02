@@ -38,6 +38,7 @@ jobs:
       - name: Performance and backup unit tests
         run: |
           npm run test:performance
+          npm run test:parody
           node --test test/backup-queue.test.mjs
 
       - name: Lint

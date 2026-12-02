@@ -98,7 +98,7 @@ const outside_changed = await page.evaluate(([original, box]) => {
 	return changed;
 }, [original, box]);
 assert.equal(outside_changed, 0, `outside the selection ${JSON.stringify(box)} is untouched`);
-assert.equal(await blocky(16, box), true, "the selection got the next block size (16px)");
+assert.equal(await blocky(4, box), true, "undo restored the enhancement count; selection starts again at 4px");
 
 await close();
 console.log("ai-enhance: ok");
