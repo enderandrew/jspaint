@@ -133,6 +133,20 @@ sudo systemctl disable --now paint93. Retain /var/lib/paint93 if you want to res
 Run npm run test:paint93. Unit tests exercise protocol validation, SQLite transactions,
 revisions, stale tile conflicts, persistence, expiry, and rollback; real WebSocket
 tests exercise handshake, origin rejection, snapshot, ACK, presence and resume.
-The CI job uses Node 24. The connector environment cannot install dependencies or
-execute Node/SQLite/WebSocket tests against the checked-out branch; deployment and
-end-to-end validation are outstanding.
+The CI job uses Node 24. During implementation, the exact committed protocol/store
+source files and both corresponding test files were copied into a local Node 22.16
+runtime and their Git blob hashes matched against GitHub. All five protocol and
+SQLite tests passed, including forced rollback and reopening the on-disk database.
+The real ws integration test was not executed: the dependency is unavailable in
+this environment and package downloads fail. Node 24, full CI/lint, Apache and
+browser validation remain outstanding.
+
+## Invitation privacy
+
+Phase 5 uses a bearer invitation in the desktop URL query. Apache access logs,
+analytics, browser history and referrers may expose that query even though the
+WebSocket daemon never logs credentials. Configure access logs to omit query strings
+(e.g. log the path with %U instead of the full request line %r), avoid recording
+full referrers and set a suitable Referrer-Policy such as no-referrer for the host
+and Paint pages. Review any proxy/CDN/analytics logs too. Do not use shared rooms
+for sensitive documents. The current protocol has no token rotation or revocation.
