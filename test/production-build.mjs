@@ -25,9 +25,11 @@ async function exercise(url, expected_host) {
 				return url.origin === location.origin && url.pathname.endsWith(".js");
 			}).length,
 			host: document.querySelector('meta[name="jspaint-host"]')?.content || "",
+			transport: document.querySelector('meta[name="jspaint-multiplayer"]')?.content || "firebase",
 			modules: document.querySelectorAll('script[type="module"]').length,
 		}));
 		assert.equal(initial.host, expected_host);
+		assert.equal(initial.transport, expected_host==="windows93"?"websocket":"firebase");
 		const result = await page.evaluate(async () => {
 			const functions = await import("./src/functions.js");
 			const same_module = functions.get_tool_by_id === window.get_tool_by_id;

@@ -2,7 +2,7 @@
 // @ts-check
 // Builds Paint for Windows 93 into `w93-dist/` (copy that folder into Windows 93, e.g. as /c/programs/jspaint/):
 // the GitHub Pages build (scripts/build-pages.mjs), then
-//  - index.html is marked <meta name="jspaint-host" content="windows93"> (src/host.js): no Extras › Multi-User,
+//  - index.html is marked <meta name="jspaint-host" content="windows93"> (src/host.js): native Paint93 multiplayer,
 //    no offline service worker (Windows 93's own serves /c/… files, and Paint's would get in its way);
 //  - its Content-Security-Policy lets Windows 93 run code inside Paint's frame ('unsafe-eval': its app framework
 //    evaluates strings there, which the policy blocked: "EvalError: Evaluating a string as JavaScript violates
@@ -41,7 +41,7 @@ for (const file of ["app.manifest.json5", "jspaint-w93.js"]) {
 const index_path = path.join(dist, "index.html");
 let html = fs.readFileSync(index_path, "utf8");
 if (!html.includes('<meta charset="utf-8">')) { throw new Error("index.html: no charset meta to put the marker after"); }
-html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n\t<meta name="jspaint-host" content="windows93">\n\t<meta name="jspaint-multiplayer" content="websocket">');
+html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n\t<meta name="jspaint-host" content="windows93">\n\t<meta name="referrer" content="no-referrer">\n\t<meta name="jspaint-multiplayer" content="websocket">');
 // The policy itself (not the comments about it above): Windows 93's code may evaluate strings in Paint's frame,
 // and Firebase's servers are gone
 const csp = /(<meta http-equiv="Content-Security-Policy" content=")([^"]*)(")/;
@@ -55,7 +55,7 @@ policy = policy.replace(/connect-src([^;]*);/, (_m, rest) => `connect-src ${with
 html = html.replace(csp, (_m, before, _old, after) => before + policy + after);
 fs.writeFileSync(index_path, html);
 
-console.log(`${path.relative(root, dist)}: for Windows 93 (no Firebase, no service worker, 'unsafe-eval' allowed, with app.manifest.json5)`);
+console.log(`${path.relative(root, dist)}: for Windows 93 (Paint93 WebSocket, no Firebase, no service worker, 'unsafe-eval' allowed, with app.manifest.json5)`);
 
 if (optimizer) {
 	await optimizer.optimize_production(dist, { profile: "windows93" });

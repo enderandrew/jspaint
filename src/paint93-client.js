@@ -1,6 +1,6 @@
 // Native transport, independent of the Paint DOM. The adapter supplies a
 // committed local bitmap, a renderer, status/presence callbacks and busy state.
-import { PROTOCOL_VERSION, MAX_MESSAGE_BYTES, valid_revision, valid_dimensions } from "./paint93-protocol.js";
+import { PROTOCOL_VERSION, MAX_MESSAGE_BYTES, valid_revision } from "./paint93-protocol.js";
 import { blank_frame, copy_frame, apply_wire_tiles, merge_frames, same_pixels, plan_edit, expected_after } from "./paint93-replica.js";
 
 export class Paint93Client {
@@ -65,7 +65,11 @@ export class Paint93Client {
 		};
 		ws.onerror = () => {};
 		ws.onclose = event => {
-			if (current()) { this.disconnect(event.code === 4001 ? "This participant reconnected elsewhere" : "Connection lost", event.code === 4001); }
+			if (current()) {
+				const rejected = event.code === 1008 || event.code === 4001;
+				const detail = event.code === 4001 ? "This participant reconnected elsewhere" : event.code === 1008 ? "Server refused the connection or request" : "Connection lost";
+				this.disconnect(detail, rejected);
+			}
 		};
 	}
 	send(value) {
@@ -82,7 +86,7 @@ export class Paint93Client {
 		if (ws && ws.readyState < 2) { ws.close(); }
 		this.adapter.presence({ type: "presence_list", members: [] });
 		if (this.closed || this.paused) { return; }
-		if (superseded || !this.resume || !this.retry) { this.freeze(detail); return; }
+		if (superseded || !this.resume || !this.retry || this.retries >= 10) { this.freeze(detail); return; }
 		this.status("reconnecting", detail);
 		const delay = Math.min(30000, 500 * 2 ** Math.min(this.retries++, 6)) * (0.8 + Math.random() * 0.4);
 		this.retryTimer = setTimeout(() => this.connect(), delay);
@@ -93,9 +97,14 @@ export class Paint93Client {
 		this.status("paused", detail);
 		this.disconnect(detail);
 	}
+	reconnect() {
+		if (this.closed || !this.resume || !this.paused) { return false; }
+		this.paused = false; this.retries = 0;
+		this.connect(); return true;
+	}
 	resync() {
 		if (this.closed || !this.resume) { return false; }
-		this.discard = true; this.paused = false;
+		this.discard = true; this.paused = false; this.retries = 0;
 		this.pending = null;
 		this.disconnect("Reloading authoritative room");
 		clearTimeout(this.retryTimer);
@@ -110,7 +119,11 @@ export class Paint93Client {
 	}
 	pump() {
 		if (this.closed || this.paused) { return; }
-		if (this.adapter.busy()) { if (this.queue.length || this.dirty) { this.schedule(100); } return; }
+		if (this.adapter.busy()) {
+			this.sendPresence();
+			if (this.queue.length || this.dirty || this.pending || JSON.stringify(this.cursor) !== this.lastCursor) { this.schedule(100); }
+			return;
+		}
 		try {
 			while (this.queue.length && !this.paused) {
 				const raw = this.queue.shift(); this.queuedBytes -= raw.length;
@@ -131,12 +144,16 @@ export class Paint93Client {
 					this.status("syncing");
 				} else { this.status("online"); }
 			}
-			const cursor = JSON.stringify(this.cursor);
-			if (cursor !== this.lastCursor && Date.now() - this.lastPresenceAt >= 100) {
-				if (this.send({ type: "presence", cursor: this.cursor })) { this.lastCursor = cursor; this.lastPresenceAt = Date.now(); }
-			}
-			if (this.pending || cursor !== this.lastCursor) { this.schedule(100); }
+			this.sendPresence();
+			if (this.pending || JSON.stringify(this.cursor) !== this.lastCursor) { this.schedule(100); }
 		} catch (error) { this.freeze(error.message || "Invalid room state"); }
+	}
+	sendPresence() {
+		if (!this.ready || !this.connected) { return; }
+		const cursor = JSON.stringify(this.cursor);
+		if (cursor !== this.lastCursor && Date.now() - this.lastPresenceAt >= 100) {
+			if (this.send({ type: "presence", cursor: this.cursor })) { this.lastCursor = cursor; this.lastPresenceAt = Date.now(); }
+		}
 	}
 	receive(msg) {
 		if (!msg || typeof msg.type !== "string") { throw new Error("Invalid server message"); }
@@ -159,7 +176,7 @@ export class Paint93Client {
 				break;
 			case "snapshot_end":
 				if (!this.stage || this.stage.frame.revision !== msg.revision || this.stage.frame.epoch !== msg.epoch) { throw new Error("Incomplete snapshot"); }
-				this.finishSnapshot(this.stage.frame); this.stage = null;
+				this.finishSnapshot(this.adapter.normalize ? this.adapter.normalize(this.stage.frame) : this.stage.frame); this.stage = null;
 				break;
 			case "ack":
 				if (!this.pending || this.pending.edit.seq !== msg.seq || !valid_revision(msg.revision) || !valid_revision(msg.epoch)) { throw new Error("Unexpected acknowledgement"); }
@@ -210,7 +227,7 @@ export class Paint93Client {
 		}
 		if (!merged) { throw new Error("Remote and local changes overlap. Save or resync."); }
 		if (!same_pixels(local, merged)) { this.adapter.render(merged); }
-		this.base = copy_frame(remote); this.pending = null; this.lastSeq = seq;
+		this.base = copy_frame(remote); this.pending = null; this.lastSeq = seq; this.initial = null;
 		this.discard = false; this.ready = true; this.retries = 0; this.dirty = true;
 		clearTimeout(this.deadline);
 		this.status(this.initializing ? "syncing" : "online");
@@ -219,7 +236,7 @@ export class Paint93Client {
 	receivePatch(msg) {
 		if (!this.ready || this.stage || !this.base || msg.epoch !== this.base.epoch ||
 			msg.revision !== this.base.revision + 1) { throw new Error("Room revision gap; resync required"); }
-		const remote = copy_frame(this.base); remote.revision = msg.revision;
+		let remote = copy_frame(this.base); remote.revision = msg.revision;
 		apply_wire_tiles(remote, msg.tiles);
 		const own = msg.member === this.member;
 		if (own) {
@@ -228,6 +245,7 @@ export class Paint93Client {
 			// Preserve strokes made after the pending operation was sent.
 			this.lastSeq = msg.seq; this.pending = null;
 		} else {
+			if (this.adapter.normalize) { remote = this.adapter.normalize(remote, msg.tiles.map(tile => tile.key)); }
 			const local = this.adapter.capture();
 			const merged = merge_frames(this.base, local, remote);
 			if (!merged) { throw new Error("Overlapping tile edits. Save your local copy or resync."); }

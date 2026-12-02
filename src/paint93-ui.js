@@ -1,12 +1,13 @@
 /* global main_canvas, main_ctx, pointer_active, selection, textbox, root_history_node:writable, current_history_node:writable, undos, redos, history_node_to_cancel_to:writable, transparency:writable, saved:writable, selected_colors, tool_transparent_mode, $canvas_area, $status_area */
 import { Paint93Client } from "./paint93-client.js";
-import { capture_frame, frame_pixels } from "./paint93-replica.js";
-import { valid_dimensions } from "./paint93-protocol.js";
+import { capture_frame, frame_pixels, decode_rgba, encode_rgba } from "./paint93-replica.js";
+import { valid_dimensions, tile_dimensions } from "./paint93-protocol.js";
 import { valid_paint_invite, paint_invite_link } from "./host-invite.js";
 import { host_build, is_host_hidden } from "./host.js";
 import { $G, get_help_folder_icon } from "./helpers.js";
 import { $DialogWindow } from "./$ToolWindow.js";
 import { are_you_sure, make_history_node, reset_file, show_error_message, update_title, update_helper_layer } from "./functions.js";
+import { acquire_scratch_canvas } from "./canvas-pool.js";
 import { reset_history_image_cache } from "./history-storage.js";
 import { capture_layers_sidecar } from "./layer-storage.js";
 import { showMessageBox } from "./msgbox.js";
@@ -24,6 +25,26 @@ function plain_bitmap() {
 function read_frame() {
 	plain_bitmap();
 	return capture_frame(main_ctx.getImageData(0, 0, main_canvas.width, main_canvas.height));
+}
+// Canvas implementations can quantize RGB when storing partially transparent
+// pixels. Compare against the local canvas representation, not unrenderable
+// wire values, so remote semi-transparent tiles do not echo back endlessly.
+function normalize_frame(frame, keys = [...frame.tiles.keys()]) {
+	for (const key of keys) {
+		const value = frame.tiles.get(key);
+		if (!value) { continue; }
+		const rect = tile_dimensions(key, frame.width, frame.height);
+		const pixels = decode_rgba(value, rect.width * rect.height * 4);
+		if (!pixels.some((v, i) => i % 4 === 3 && v !== 255)) { continue; }
+		const lease = acquire_scratch_canvas(rect.width,rect.height);
+		try {
+			lease.ctx.putImageData(new ImageData(pixels,rect.width,rect.height),0,0);
+			const normalized=lease.ctx.getImageData(0,0,rect.width,rect.height).data;
+			if (normalized.some(v=>v!==0)) { frame.tiles.set(key,encode_rgba(normalized)); }
+			else { frame.tiles.delete(key); }
+		} finally { lease.release(); }
+	}
+	return frame;
 }
 function render_frame(frame) {
 	const data = frame_pixels(frame);
@@ -140,7 +161,7 @@ export function create_paint93_room(mode, token, onLeave) {
 	const hello = mode === "host" || mode === "blank" ? {action:"create",width:main_canvas.width,height:main_canvas.height} :
 		mode === "resume" ? {action:"resume",resume:token} : {action:"join",invite:token};
 	const client = new Paint93Client({
-		capture:read_frame, render:render_frame, busy,
+		capture:read_frame, render:render_frame, normalize:normalize_frame, busy,
 		presence,
 		status(next,reason) {
 			state = next; detail = reason;
@@ -162,7 +183,7 @@ export function create_paint93_room(mode, token, onLeave) {
 		const y = Math.floor((event.clientY-rect.top)*main_canvas.height/rect.height);
 		client.setCursor(!is_host_hidden() && x>=0 && y>=0 && x<main_canvas.width && y<main_canvas.height ? {x,y} : null);
 	};
-	const away = () => client.setCursor(null);
+	const away = () => { client.setCursor(null); update_positions(); };
 	const room = {
 		start() {
 			$G.on("session-update.paint93", () => client.markDirty());
@@ -201,6 +222,7 @@ export function create_paint93_room(mode, token, onLeave) {
 				$("<p>").text("Role: "+(client.role||"unknown")+"; connected participants: "+count),
 				$("<p>").text("Applied revision: "+(client.base?.revision??"not loaded")+(client.pending?"; edit awaiting confirmation":"")),
 				$("<p>").text("Bitmap-only collaboration. Remote changes reset undo history. Save a local copy before resyncing."));
+			if (client.resume && client.paused) { $w.$Button("Reconnect (Keep Local Work)",()=>{ $w.close(); client.reconnect(); }); }
 			if (client.resume) { $w.$Button("Private Resume Code...",()=>{ $w.close(); show_secret("Private Resume Code","Keep this secret. It restores your participant identity, including owner permissions. Do not share it.",client.resume); }); }
 			$w.$Button("Close",()=>$w.close()); $w.center();
 		},

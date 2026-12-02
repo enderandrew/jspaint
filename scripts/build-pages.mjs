@@ -116,7 +116,14 @@ if (nativeMultiplayer) {
 	let html = fs.readFileSync(index, "utf8");
 	if (!html.includes('<meta charset="utf-8">')) { throw new Error("Missing charset marker"); }
 	html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n\t<meta name="jspaint-multiplayer" content="websocket">');
-	html = html.replace(/connect-src([^;]*);/, (_match, sources) => `connect-src${sources} wss: ws:;`);
+	const csp = /(<meta http-equiv="Content-Security-Policy" content=")([^"]*)(")/;
+	if (!csp.test(html)) { throw new Error("Missing CSP meta"); }
+	html = html.replace(csp, (_match,before,policy,after) => {
+		policy = policy.replace(/(script-src|connect-src)([^;]*);/g,(_directive,name,sources) =>
+			name+" "+sources.trim().split(/\s+/).filter(source=>source&&!/firebase/i.test(source)).join(" ")+(name==="connect-src"?" wss: ws:":"")+";");
+		return before+policy+after;
+	});
+	html = html.replace('<meta charset="utf-8">','<meta charset="utf-8">\n\t<meta name="referrer" content="no-referrer">');
 	fs.writeFileSync(index, html);
 	fs.rmSync(path.join(dist, "lib/firebase"), { recursive:true, force:true });
 }

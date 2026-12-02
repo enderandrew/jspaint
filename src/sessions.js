@@ -1220,13 +1220,19 @@ const new_local_session = () => {
 
 async function start_native_room(mode, token) {
 	if (!native_multiplayer || is_discord_embed || starting_native || native_room ||
-		!(current_session instanceof LocalSession) || current_session.restoring) {
+		!(current_session instanceof LocalSession)) {
 		show_error_message("Finish loading or leave the current session before joining Paint93.");
 		return false;
 	}
 	starting_native = true;
 	const previous = current_session;
 	try {
+		// A direct invite can arrive before asynchronous local restoration completes.
+		const deadline = Date.now()+15000;
+		while (previous === current_session && previous.restoring && Date.now()<deadline) {
+			await new Promise(resolve => setTimeout(resolve,100));
+		}
+		if (previous !== current_session || previous.restoring) { return false; }
 		const approved = await confirm_paint93_start(mode);
 		if (!approved || previous !== current_session || native_room) { return false; }
 		new_local_session();
