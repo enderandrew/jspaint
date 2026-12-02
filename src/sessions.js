@@ -1,7 +1,7 @@
 // @ts-check
 // eslint-disable-next-line no-unused-vars
 /* global file_name:writable */
-/* global $app, $canvas_area, localize, magnification, main_canvas, main_ctx, redos, undos */
+/* global $app, $canvas_area, localize, magnification, main_canvas, main_ctx, redos, transparency, undos */
 import { $DialogWindow } from "./$ToolWindow.js";
 // import { localize } from "./app-localization.js";
 import { change_url_param, get_uris, load_image_from_uri, open_from_image_info, read_image_file, redo, reset_file, show_error_message, show_resource_load_error_message, undo, undoable, update_title } from "./functions.js";
@@ -9,21 +9,13 @@ import { $G, E, debounce, get_help_folder_icon, image_data_match, is_discord_emb
 import { changed_tiles, copy_tile, decode_tile, encode_tile, pixels_fingerprint, tile_for_key, tiles_of } from "./tile-sync.js";
 import { storage_quota_exceeded } from "./manage-storage.js";
 import { showMessageBox } from "./msgbox.js";
-import { localStore } from "./storage.js";
-import { get_backup_image, put_backup_image, restore_layers_sidecar, save_layers_sidecar } from "./layer-storage.js";
+import { capture_layers_sidecar, read_document_backup, save_document_backup, restore_layers_sidecar } from "./layer-storage.js";
 import { begin_loading } from "./loading-veil.js";
 import { multi_user_available } from "./host.js";
 
 const log = (...args) => {
 	window.console?.log(...args);
 };
-
-let localStorageAvailable = false;
-try {
-	localStorage._available = true;
-	localStorageAvailable = localStorage._available;
-	delete localStorage._available;
-} catch (_error) { /* ignore */ }
 
 // @TODO: keep other data in addition to the image data
 // such as the file_name and other state
@@ -33,7 +25,7 @@ try {
 const match_threshold = 1; // 1 is just enough for a workaround for Brave browser's farbling: https://github.com/1j01/jspaint/issues/184
 const canvas_has_any_apparent_image_data = () =>
 	// AI Mode's blank canvas is transparent on purpose (ai-mode.js), so it isn't data loss
-	$("body").hasClass("ai-mode") ||
+	$("body").hasClass("ai-mode") || transparency ||
 	main_canvas.ctx.getImageData(0, 0, main_canvas.width, main_canvas.height).data.some((v) => v > match_threshold);
 
 let $recovery_window;
@@ -126,59 +118,40 @@ class LocalSession {
 		// save image to storage
 		/** The last backup write, to await before leaving the page (flush_session_backup). @type {Promise<void>} */
 		this.last_backup = Promise.resolve();
-		/** The picture as last backed up (pixels_fingerprint), so an unchanged picture isn't written again. @type {string} */
-		this.saved_fingerprint = "";
+		/** Reuse the encoded bitmap for layer-only changes. */
+		let last_fingerprint = "";
+		/** @type {Promise<Blob> | null} */
+		let last_bitmap = null;
+		let warned = false;
 		this.save_image_to_storage_immediately = () => {
 			if (this.ended) { return; }
 			if (this.restoring) { this.backup_pending = true; return; }
-			const save_paused = handle_data_loss();
-			if (save_paused) {
-				return;
+			if (handle_data_loss()) { return; }
+			try {
+				const fingerprint = pixels_fingerprint(main_ctx.getImageData(0, 0, main_canvas.width, main_canvas.height));
+				const layers = capture_layers_sidecar();
+				if (!last_bitmap || fingerprint !== last_fingerprint) {
+					// HTMLCanvasElement.toBlob takes its bitmap snapshot when called.
+					last_bitmap = new Promise((resolve, reject) => {
+						main_canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("Could not encode canvas")), "image/png");
+					});
+					last_fingerprint = fingerprint;
+				}
+				const bitmap = last_bitmap;
+				this.last_backup = save_document_backup(session_id, bitmap, fingerprint, layers).then(() => {
+					warned = false;
+				}, error => {
+					if (last_bitmap === bitmap) { last_bitmap = null; last_fingerprint = ""; }
+					if (this.ended) { log("Backup failed for closed session", error); return; }
+					if (!warned) {
+						warned = true;
+						if (error?.name === "QuotaExceededError") { storage_quota_exceeded(); }
+						else { show_error_message("Automatic backup failed. Save your picture manually.", error); }
+					}
+				});
+			} catch (error) {
+				if (!warned) { warned = true; show_error_message("Automatic backup failed. Save your picture manually.", error); }
 			}
-			// The picture is only written when its pixels changed since the last backup: most changes are to page
-			// elements, text, or moving things around, and encoding a big page as a PNG takes a while.
-			const fingerprint = pixels_fingerprint(main_ctx.getImageData(0, 0, main_canvas.width, main_canvas.height));
-			const picture_changed = fingerprint !== this.saved_fingerprint;
-			this.saved_fingerprint = fingerprint;
-			log(picture_changed ? `Saving image to storage: ${ls_key}` : `(Picture unchanged; saving layers only: ${ls_key})`);
-			// The picture goes to IndexedDB as a PNG blob (layer-storage.js): localStorage's ~5 MB filled up with a few
-			// big pages. Without IndexedDB, localStorage as before.
-			const to_local_storage = () => new Promise((resolve) => {
-				localStore.set(ls_key, main_canvas.toDataURL("image/png"), (err) => {
-					if (err) {
-						this.saved_fingerprint = ""; // (not saved: try again next time)
-						// @ts-ignore (quotaExceeded is added by storage.js)
-						if (err.quotaExceeded) {
-							storage_quota_exceeded();
-						} else {
-							// e.g. localStorage is disabled
-							// (or there's some other error?)
-							// @TODO: show warning with "Don't tell me again" type option
-						}
-					}
-					resolve(undefined);
-				});
-			});
-			const image_done = !picture_changed ? Promise.resolve() : new Promise((resolve) => {
-				main_canvas.toBlob((blob) => {
-					if (!blob) { to_local_storage().then(resolve); return; }
-					put_backup_image(session_id, blob).then(() => {
-						try { localStorage.removeItem(ls_key); } catch (_error) { /* ignore */ } // (an older backup here is superseded — and was taking the room)
-						resolve(undefined);
-					}, () => { to_local_storage().then(resolve); });
-				}, "image/png");
-			});
-			// Stickers and text layers ride along in a sidecar entry (layer-storage.js).
-			const layers_done = new Promise((resolve) => {
-				save_layers_sidecar(session_id, (err) => {
-					// @ts-ignore (quotaExceeded is added by storage.js)
-					if (err && err.quotaExceeded) {
-						storage_quota_exceeded();
-					}
-					resolve(undefined);
-				});
-			});
-			this.last_backup = Promise.all([image_done, layers_done]).then(() => {});
 		};
 		this.save_image_to_storage_soon = debounce(this.save_image_to_storage_immediately, 100);
 		// While the picture and its layers come back, the canvas area shows "Loading…" rather than a blank page
@@ -195,52 +168,45 @@ class LocalSession {
 		this.finish_loading = loaded;
 		const is_current = () => !this.ended;
 		/** @param {ImageInfo} info */
-		const open_backup = (info) => {
+		const open_backup = (info, backup) => {
 			if (!is_current()) { return; }
 			open_from_image_info(info, () => {
-				restore_layers_sidecar(session_id, is_current).finally(loaded);
+				restore_layers_sidecar(session_id, is_current, backup.layers).finally(() => {
+					loaded();
+					if (is_current() && backup.migrate) { this.save_image_to_storage_soon(); }
+				});
 			}, loaded, true, true, is_current);
 		};
-		const from_local_storage = () => localStore.get(ls_key, (err, uri) => {
+		read_document_backup(session_id).then(backup => {
 			if (!is_current()) { return; }
-			if (err) {
+			if (!backup) {
 				loaded();
-				if (localStorageAvailable) {
-					show_error_message("Failed to retrieve image from local storage.", err);
-				} else {
-					// @TODO: DRY with storage manager message
-					showMessageBox({
-						message: "Please enable local storage in your browser's settings for local backup. It may be called Cookies, Storage, or Site Data.",
-					});
-				}
-			} else if (uri) {
-				load_image_from_uri(uri).then((info) => {
+				this.save_image_to_storage_soon();
+				return;
+			}
+			if (backup.blob) {
+				read_image_file(backup.blob, (error, info) => {
 					if (!is_current()) { return; }
-					open_backup(info);
-					this.save_image_to_storage_soon(); // (moves the backup to IndexedDB)
-				}, (error) => {
+					if (error) {
+						loaded();
+						show_error_message("Failed to open image from local storage.", error);
+						return;
+					}
+					open_backup(info, backup);
+				});
+			} else {
+				load_image_from_uri(backup.uri).then(info => {
+					if (is_current()) { open_backup(info, backup); }
+				}, error => {
 					if (!is_current()) { return; }
 					loaded();
 					show_error_message("Failed to open image from local storage.", error);
 				});
-			} else {
-				loaded();
-				// no uri so lets save the blank canvas
-				this.save_image_to_storage_soon();
 			}
-		});
-		get_backup_image(session_id).catch(() => null).then((blob) => {
+		}, error => {
 			if (!is_current()) { return; }
-			if (!blob) { from_local_storage(); return; } // (an older backup, or none)
-			read_image_file(blob, (error, info) => {
-				if (!is_current()) { return; }
-				if (error) {
-					loaded();
-					show_error_message("Failed to open image from local storage.", error);
-					return;
-				}
-				open_backup(info);
-			});
+			loaded();
+			show_error_message("Failed to retrieve automatic backup.", error);
 		});
 		$G.on("session-update.session-hook", () => {
 			this.save_image_to_storage_soon();

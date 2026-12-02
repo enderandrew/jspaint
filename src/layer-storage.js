@@ -13,6 +13,7 @@ import { $G } from "./helpers.js";
 import { get_page_properties, set_page_properties } from "./page-properties.js";
 import { load_settings } from "./site-publish.js";
 import { localStore } from "./storage.js";
+import { create_backup_queue } from "./backup-queue.js";
 import { get_sticker_source, register_sticker_source, restore_stickers, snapshot_stickers } from "./stickers.js";
 import { restore_text_layers, snapshot_text_layers } from "./text-layers.js";
 
@@ -111,11 +112,10 @@ function blob_to_data_url(blob) {
  * @param {string} session_id
  * @param {(error?: Error) => void} [callback]
  */
-async function save_layers_sidecar(session_id, callback = () => {}) {
+function capture_layers_sidecar() {
 	const stickers = snapshot_stickers();
 	const text_layers = snapshot_text_layers();
 	const blocks = snapshot_blocks();
-	const key = sidecar_key(session_id);
 	// Which page of which site this document is (so a reload can rejoin its live room and Save goes back there).
 	// (whose page: the handle's own site — set when the page was opened or saved — not whatever site is current now)
 	const site_page = system_file_handle && typeof system_file_handle === "object" && typeof system_file_handle.site_page === "string" ? {
@@ -128,9 +128,7 @@ async function save_layers_sidecar(session_id, callback = () => {}) {
 	const page_properties = get_page_properties();
 	const has_page_properties = Object.values(page_properties).some((value) => value !== "" && value !== 0);
 	if (stickers.length === 0 && text_layers.length === 0 && blocks.length === 0 && !site_page && !has_page_properties) {
-		try { await remove_layers_sidecar(session_id, true); callback(); }
-		catch (error) { callback(error); }
-		return;
+		return null;
 	}
 	const sticker_records = [];
 	for (const snapshot of stickers) {
@@ -138,8 +136,21 @@ async function save_layers_sidecar(session_id, callback = () => {}) {
 		if (!source) { continue; }
 		sticker_records.push({ ...snapshot, blob: source.blob, path: source.path || "" });
 	}
+	return structuredClone({ version: 4, stickers: sticker_records, text_layers, blocks, site_page, page_properties });
+}
+
+/** Legacy layer-only writer, retained for compatibility with existing callers. */
+async function save_layers_sidecar(session_id, callback = () => {}) {
+	const key = sidecar_key(session_id);
+	const snapshot = capture_layers_sidecar();
+	if (!snapshot) {
+		try { await remove_layers_sidecar(session_id, true); callback(); }
+		catch (error) { callback(error); }
+		return;
+	}
+	const { stickers: sticker_records, text_layers, blocks, site_page, page_properties } = snapshot;
 	try {
-		await with_store("readwrite", (store) => store.put({ version: 4, saved: Date.now(), stickers: sticker_records, text_layers, blocks, site_page, page_properties }, key));
+		await with_store("readwrite", (store) => store.put({ ...snapshot, saved: Date.now() }, key));
 		try {
 			localStorage.removeItem(key); // an old data-URL sidecar, if any, is superseded
 		} catch (_error) { /* ignore */ }
@@ -164,25 +175,23 @@ async function save_layers_sidecar(session_id, callback = () => {}) {
  * @param {string} session_id
  * @returns {Promise<void>}
  */
-async function restore_layers_sidecar(session_id, is_current = () => true) {
+async function restore_layers_sidecar(session_id, is_current = () => true, captured_data = undefined) {
 	const key = sidecar_key(session_id);
 	/** @type {{ stickers?: any[], text_layers?: TextLayerSnapshot[], blocks?: BlockSnapshot[], site_page?: { site: string, page: string, guest?: { site: string, key: string } | null, fresh?: boolean, copy_of?: string } | null, page_properties?: Partial<import("./page-properties.js").PageProperties> } | null} */
-	let data = null;
-	try {
-		data = await with_store("readonly", (store) => store.get(key));
-	} catch (_error) { /* no IndexedDB */ }
-	let from_local_storage = false;
-	if (!data) {
+	let data = captured_data;
+	if (captured_data === undefined) {
+		try { data = await with_store("readonly", (store) => store.get(key)); }
+		catch (_error) { /* no IndexedDB */ }
+	}
+	if (captured_data === undefined && !data) {
 		try {
 			const json = localStorage.getItem(key);
 			if (json) {
 				data = JSON.parse(JSON.parse(json)); // localStore JSON-encodes the string it's given
-				from_local_storage = true;
 			}
 		} catch (_error) {
 			try {
 				data = JSON.parse(localStorage.getItem(key) || "null");
-				from_local_storage = !!data;
 			} catch (_error2) { /* nothing usable */ }
 		}
 	}
@@ -225,9 +234,7 @@ async function restore_layers_sidecar(session_id, is_current = () => true) {
 			file_format = "text/html";
 			$G.triggerHandler("site-page-restored", [{ page: data.site_page.page }]);
 		}
-		if (from_local_storage) {
-			save_layers_sidecar(session_id); // move it to IndexedDB
-		}
+		// LocalSession migrates the complete bitmap/layers pair on its next backup.
 	} catch (error) {
 		window.console?.warn("Couldn't restore layers from local storage:", error);
 	}
@@ -243,4 +250,149 @@ function remove_layers_sidecar(session_id, strict = false) {
 	return strict ? deleting : deleting.catch(() => {});
 }
 
-export { get_backup_image, list_backup_images, put_backup_image, remove_backup_image, remove_layers_sidecar, restore_layers_sidecar, save_layers_sidecar };
+
+// LocalSession owns the whole document backup. Each job captures its immutable data
+// before queueing; reads and deletes share the queue so a rapid reopen sees the last write.
+const backup_queue = create_backup_queue();
+
+/** Decode old localStorage strings as well as atomic fallback records. */
+function local_record(key) {
+	const raw = localStorage.getItem(key);
+	if (raw === null) { return null; }
+	try {
+		const value = JSON.parse(raw);
+		if (typeof value === "string" && value.startsWith("{")) {
+			try { return JSON.parse(value); } catch { /* legacy image URI */ }
+		}
+		return value;
+	} catch {
+		return raw;
+	}
+}
+
+function clear_legacy(session_id) {
+	try {
+		localStorage.removeItem(backup_key(session_id));
+		localStorage.removeItem(sidecar_key(session_id));
+	} catch { /* IndexedDB already committed */ }
+}
+
+/** @param {IDBDatabase} db @param {string} session_id */
+function read_pair(db, session_id) {
+	return new Promise((resolve, reject) => {
+		const tx = db.transaction(STORE, "readonly");
+		const store = tx.objectStore(STORE);
+		const picture = store.get(backup_key(session_id));
+		const layers = store.get(sidecar_key(session_id));
+		tx.oncomplete = () => resolve({ picture: picture.result, layers: layers.result });
+		tx.onabort = () => reject(tx.error || new Error("Backup read aborted"));
+	});
+}
+
+/** @param {IDBDatabase} db @param {string} session_id @param {Blob} blob @param {string} fingerprint @param {any} layers @param {number} saved */
+function write_pair(db, session_id, blob, fingerprint, layers, saved) {
+	return new Promise((resolve, reject) => {
+		const tx = db.transaction(STORE, "readwrite");
+		const store = tx.objectStore(STORE);
+		const picture = store.get(backup_key(session_id));
+		tx.oncomplete = () => resolve(undefined);
+		tx.onabort = () => reject(tx.error || new Error("Backup write aborted"));
+		picture.onsuccess = () => {
+			try {
+				// Preserve the existing layer-only optimization; a failed write never
+				// advances the persisted fingerprint.
+				if (!(picture.result?.blob instanceof Blob) || picture.result.fingerprint !== fingerprint) {
+					store.put({ version: 1, saved, fingerprint, blob }, backup_key(session_id));
+				}
+				if (layers) { store.put({ ...layers, saved }, sidecar_key(session_id)); }
+				else { store.delete(sidecar_key(session_id)); }
+			} catch (error) {
+				tx.abort();
+				reject(error);
+			}
+		};
+	});
+}
+
+/** Capture the bitmap promise immediately; enqueue the commit in request order. */
+function save_document_backup(session_id, bitmap, fingerprint, layers) {
+	const saved = Date.now();
+	// An encoding can finish (or reject) before earlier writes complete.
+	const ready = Promise.resolve(bitmap).then(blob => ({ blob, error: null }), error => ({ blob: null, error }));
+	return backup_queue.run(session_id, async () => {
+		const { blob, error } = await ready;
+		if (error) { throw error; }
+		if (!(blob instanceof Blob)) { throw new Error("Could not encode backup bitmap"); }
+		let db;
+		try { db = await open_db(); }
+		catch {
+			// Only fall back if the DB cannot be opened. A failed transaction must
+			// leave the previous committed document intact, not create two histories.
+			const data = layers ? { ...layers, stickers: await Promise.all(layers.stickers.map(async sticker => {
+				const { blob: source, ...rest } = sticker;
+				return { ...rest, data_url: await blob_to_data_url(source) };
+			})) } : null;
+			const uri = await blob_to_data_url(blob);
+			localStorage.setItem(backup_key(session_id), JSON.stringify({ document_backup: 1, saved, fingerprint, uri, layers: data }));
+			try { localStorage.removeItem(sidecar_key(session_id)); } catch { /* superseded */ }
+			return;
+		}
+		await write_pair(db, session_id, blob, fingerprint, layers, saved);
+		clear_legacy(session_id);
+	});
+}
+
+/** Read both records in one transaction, including legacy and localStorage backups. */
+function read_document_backup(session_id) {
+	return backup_queue.run(session_id, async () => {
+		let pair;
+		let db_error;
+		try { pair = await read_pair(await open_db(), session_id); }
+		catch (error) { db_error = error; }
+		let legacy;
+		try { legacy = local_record(backup_key(session_id)); }
+		catch (error) { if (!pair) { throw db_error || error; } }
+		if (legacy?.document_backup === 1 && typeof legacy.uri === "string" &&
+			(!pair?.picture || legacy.saved >= Math.max(pair.picture.saved || 0, pair.layers?.saved || 0))) {
+			return { uri: legacy.uri, layers: legacy.layers || null, migrate: true };
+		}
+		if (pair?.picture?.blob instanceof Blob) {
+			let layers = pair.layers || null;
+			// Older versions could store a sidecar in localStorage even when the bitmap was in IDB.
+			if (!layers && !pair.picture.fingerprint) {
+				try { layers = local_record(sidecar_key(session_id)); } catch { /* optional legacy layers */ }
+			}
+			return { blob: pair.picture.blob, layers, migrate: !pair.picture.fingerprint };
+		}
+		if (typeof legacy === "string" && legacy) {
+			let layers = pair?.layers || null;
+			if (!layers) { try { layers = local_record(sidecar_key(session_id)); } catch { /* optional legacy layers */ } }
+			return { uri: legacy, layers, migrate: true };
+		}
+		return null;
+	});
+}
+
+/** Delete bitmap and sidecar together, after any already-enqueued writes. */
+function remove_document_backup(session_id) {
+	return backup_queue.run(session_id, async () => {
+		let db;
+		try { db = await open_db(); }
+		catch {
+			localStorage.removeItem(backup_key(session_id));
+			localStorage.removeItem(sidecar_key(session_id));
+			return;
+		}
+		await new Promise((resolve, reject) => {
+			const tx = db.transaction(STORE, "readwrite");
+			const store = tx.objectStore(STORE);
+			tx.oncomplete = () => resolve(undefined);
+			tx.onabort = () => reject(tx.error || new Error("Backup deletion aborted"));
+			store.delete(backup_key(session_id));
+			store.delete(sidecar_key(session_id));
+		});
+		clear_legacy(session_id);
+	});
+}
+
+export { capture_layers_sidecar, read_document_backup, save_document_backup, remove_document_backup, get_backup_image, list_backup_images, put_backup_image, remove_backup_image, remove_layers_sidecar, restore_layers_sidecar, save_layers_sidecar };
