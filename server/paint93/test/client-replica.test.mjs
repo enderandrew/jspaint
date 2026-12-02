@@ -111,3 +111,16 @@ test("conflict preserves local bitmap and pauses transport; initial create waits
 		assert.ok(same_pixels(owner.picture,frame(1,2)));
 	}finally{owner.client.stop();}
 });
+
+test("a partial snapshot blocks outgoing edits and stale cursor errors are nonfatal",()=>{
+	const f=fixture(frame(1,2));
+	try{
+		snapshot(f.client,frame(1,2));
+		f.picture=frame(3,2);f.client.markDirty();
+		f.client.receive({type:"snapshot_begin",width:128,height:64,revision:1,epoch:1});
+		f.client.pump();
+		assert.equal(f.outbound.some(message=>message.type==="patch"),false);
+		f.client.receive({type:"error",code:"invalid_cursor"});
+		assert.equal(f.client.paused,false);
+	}finally{f.client.stop();}
+});

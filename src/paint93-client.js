@@ -129,6 +129,11 @@ export class Paint93Client {
 				const raw = this.queue.shift(); this.queuedBytes -= raw.length;
 				this.receive(JSON.parse(raw));
 			}
+			if (this.stage) {
+				if (Date.now()-this.stage.startedAt>20000) { this.disconnect("Snapshot timed out"); }
+				else { this.schedule(100); }
+				return;
+			}
 			if (!this.ready || this.paused || !this.base) { return; }
 			if (this.pending && Date.now() - this.pending.sentAt > 20000) {
 				this.disconnect("Edit confirmation timed out"); return;
@@ -145,14 +150,16 @@ export class Paint93Client {
 				} else { this.status("online"); }
 			}
 			this.sendPresence();
-			if (this.pending || JSON.stringify(this.cursor) !== this.lastCursor) { this.schedule(100); }
+			if (this.pending || JSON.stringify(this.cursor)!==this.lastCursor) { this.schedule(100); }
 		} catch (error) { this.freeze(error.message || "Invalid room state"); }
 	}
 	sendPresence() {
-		if (!this.ready || !this.connected) { return; }
-		const cursor = JSON.stringify(this.cursor);
+		if (!this.ready || !this.connected || this.stage || !this.base) { return; }
+		if (this.cursor && (this.cursor.x<0 || this.cursor.y<0 || this.cursor.x>=this.base.width || this.cursor.y>=this.base.height)) { this.cursor = null; }
+		const point = this.cursor;
+		const cursor = JSON.stringify(point);
 		if (cursor !== this.lastCursor && Date.now() - this.lastPresenceAt >= 100) {
-			if (this.send({ type: "presence", cursor: this.cursor })) { this.lastCursor = cursor; this.lastPresenceAt = Date.now(); }
+			if (this.send({ type: "presence", cursor: point })) { this.lastCursor = cursor; this.lastPresenceAt = Date.now(); }
 		}
 	}
 	receive(msg) {
@@ -168,7 +175,7 @@ export class Paint93Client {
 				break;
 			case "snapshot_begin":
 				if (!this.welcome || this.stage) { throw new Error("Unexpected snapshot"); }
-				this.stage = { frame: blank_frame(msg.width, msg.height, msg.revision, msg.epoch), seen: new Set() };
+				this.stage = { frame: blank_frame(msg.width, msg.height, msg.revision, msg.epoch), seen: new Set(), startedAt:Date.now() };
 				break;
 			case "snapshot_tiles":
 				if (!this.stage) { throw new Error("Unexpected snapshot tiles"); }
@@ -190,6 +197,7 @@ export class Paint93Client {
 				this.adapter.presence(msg);
 				break;
 			case "error":
+				if (msg.code === "invalid_cursor") { this.cursor = null; this.lastCursor = null; break; }
 				this.freeze("Server rejected the request: " + String(msg.code || "unknown error"));
 				break;
 			default: throw new Error("Unknown server message");
@@ -212,6 +220,12 @@ export class Paint93Client {
 			seq = this.welcome.last_seq;
 		} else {
 			let comparison = this.base;
+			if (!this.ready && this.welcome.last_seq !== this.lastSeq && this.welcome.last_seq !== pending?.edit.seq) {
+				throw new Error("Participant sequence changed unexpectedly");
+			}
+			if (!this.ready && pending?.ack && this.welcome.last_seq !== pending.edit.seq) {
+				throw new Error("Server no longer confirms an acknowledged edit");
+			}
 			// A replace broadcasts a snapshot immediately after its ACK. Reconnect
 			// instead reports the last committed sequence in welcome.
 			const accepted = pending && (pending.ack || this.welcome.last_seq === pending.edit.seq);

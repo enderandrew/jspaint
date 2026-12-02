@@ -1,7 +1,8 @@
 // @ts-check
 // Paint inside another system: a build for one (scripts/build-w93.mjs) marks index.html with
 // <meta name="jspaint-host" content="windows93">, and Paint leaves out what doesn't belong there:
-// multi-user sessions (Firebase) and the offline service worker (the host's own service worker serves its files).
+// Firebase and the offline service worker (the host's own service worker serves its files).
+// Native collaboration is selected independently by the multiplayer build marker.
 //
 // A host opens a file in Paint either way:
 //   iframe.src = "…/jspaint/index.html?open=" + encodeURIComponent("/c/users/me/pictures/cat.jpg")

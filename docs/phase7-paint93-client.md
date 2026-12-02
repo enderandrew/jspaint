@@ -37,5 +37,7 @@ remain performance follow-ups.
 
 Run npm ci --prefix server/paint93, npm run test:paint93 and npm run test:production-build.
 Tests cover replica merging, tile boundaries, ACK/echo ordering, lost ACK reconnect,
-conflict preservation and initial upload. Real socket, browser, optimized build and
-Windows 93 end-to-end checks are required before production deployment.
+conflict preservation, initial upload and incomplete snapshots. The exact committed JS
+was exercised in a lightweight harness with mock timers/transport (six initial cases
+passed). A real two-client ws/SQLite test is included for CI. Real socket, browser,
+optimized build and Windows 93 end-to-end checks remain outstanding.
