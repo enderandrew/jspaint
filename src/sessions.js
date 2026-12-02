@@ -1124,7 +1124,7 @@ const update_session_from_location_hash = () => {
 			end_current_session();
 		} else if (
 			current_session && current_session.id === session_id &&
-			(local || !multi_user_available) === (current_session instanceof LocalSession)
+			local === (current_session instanceof LocalSession)
 		) {
 			log("Hash changed but the session ID and session type are the same");
 		} else {
@@ -1136,7 +1136,12 @@ const update_session_from_location_hash = () => {
 			} catch (_error) {
 				// ignore, as this is only for development
 			}
-			if (local || !multi_user_available) {
+			if (!local && !multi_user_available) {
+				show_error_message("Multi-user sessions are unavailable in this build.");
+				change_url_param("local", generate_session_id(), { replace_history_state: true });
+				return;
+			}
+			if (local) {
 				// (a build for another system has no multi-user sessions: a #session: address is a document kept here)
 				log(`Starting a new LocalSession, ID: ${session_id}`);
 				current_session = new LocalSession(session_id);

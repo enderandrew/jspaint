@@ -13,6 +13,7 @@ import { show_enhance_dialog } from "./ai-enhance.js";
 import { is_ai_mode_active, start_ai_mode } from "./ai-mode.js";
 import { show_prompt_box } from "./ai-prompt.js";
 import { $G, E } from "./helpers.js";
+import { is_host_hidden } from "./host.js";
 import {
 	TOOL_AIRBRUSH, TOOL_BRUSH, TOOL_CURVE, TOOL_ELLIPSE, TOOL_ERASER, TOOL_FILL, TOOL_FREE_FORM_SELECT, TOOL_LINE, TOOL_MAGNIFIER,
 	TOOL_PENCIL, TOOL_PICK_COLOR, TOOL_POLYGON, TOOL_RECTANGLE, TOOL_ROUNDED_RECTANGLE, TOOL_SELECT, TOOL_TEXT, TOOL_WEB_TEXT
@@ -433,7 +434,7 @@ function chime_in(key, tip) {
 
 function reset_idle_timer() {
 	clearTimeout(idle_timer);
-	if (!visible || document.hidden) { return; }
+	if (!visible || is_host_hidden()) { return; }
 	idle_timer = window.setTimeout(() => {
 		if (!bubble_is_asking()) {
 			last_context_tip = Date.now();
@@ -550,6 +551,7 @@ for (const type of ["pointerdown", "keydown"]) {
 }
 
 document.addEventListener("visibilitychange", reset_idle_timer);
+window.addEventListener("jspaint-host-visibility", reset_idle_timer);
 
 // Show up on page load, unless turned off before (or in an automated browser, such as the UI tests)
 let hidden_before = false;

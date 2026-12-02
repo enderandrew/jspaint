@@ -41,7 +41,7 @@ for (const file of ["app.manifest.json5", "jspaint-w93.js"]) {
 const index_path = path.join(dist, "index.html");
 let html = fs.readFileSync(index_path, "utf8");
 if (!html.includes('<meta charset="utf-8">')) { throw new Error("index.html: no charset meta to put the marker after"); }
-html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n\t<meta name="jspaint-host" content="windows93">');
+html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n\t<meta name="jspaint-host" content="windows93">\n\t<meta name="jspaint-multiplayer" content="none">');
 // The policy itself (not the comments about it above): Windows 93's code may evaluate strings in Paint's frame,
 // and Firebase's servers are gone
 const csp = /(<meta http-equiv="Content-Security-Policy" content=")([^"]*)(")/;

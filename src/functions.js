@@ -5,6 +5,7 @@
 
 import { decodeBMP, encodeBMP } from "./bmp-format.js";
 import { install_history_image_storage, reset_history_image_cache } from "./history-storage.js";
+import { jspaint_report_title } from "./host.js";
 import { $DialogWindow } from "./$ToolWindow.js";
 import { OnCanvasHelperLayer } from "./OnCanvasHelperLayer.js";
 import { OnCanvasSelection } from "./OnCanvasSelection.js";
@@ -773,6 +774,7 @@ function make_history_node({
 
 function update_title() {
 	document.title = `${file_name} - ${is_pride_month ? "June Solidarity " : ""}${localize("Paint")}`;
+	jspaint_report_title();
 
 	if (is_pride_month) {
 		$("link[rel~='icon']").attr("href", "./images/icons/gay-es-paint-16x16-light-outline.png");

@@ -1,7 +1,7 @@
 {
   name: "JSPaint",
   command: "jspaint",
-  desription: "MS Paint recreated in glorious Javascript and enhanced with new toys",
+  description: "MS Paint recreated in glorious Javascript and enhanced with new toys",
   categories: ["Utility", "Editor", "Paint", "Graphics"],
 
   width: 800,
@@ -10,7 +10,7 @@
   maximizable: true,
   resizable: true,
 
-decode: {
+  decode: {
     types: [
       {
         description: "BMP image",
@@ -33,37 +33,37 @@ decode: {
       {
         description: "JPG image",
         accept: {
-          "image/jpg": [".jfif"],
+          "image/jpeg": [".jfif"],
         },
       },
       {
         description: "JPG image",
         accept: {
-          "image/jpg": [".jpg"],
+          "image/jpeg": [".jpg"],
         },
       },
       {
         description: "JPG image",
         accept: {
-          "image/jpg": [".jpeg"],
+          "image/jpeg": [".jpeg"],
         },
       },
       {
         description: "JPG image",
         accept: {
-          "image/jpg": [".jpe"],
+          "image/jpeg": [".jpe"],
         },
       },
       {
         description: "JPG image",
         accept: {
-          "image/jpg": [".pjpeg"],
+          "image/jpeg": [".pjpeg"],
         },
       },
       {
         description: "JPG image",
         accept: {
-          "image/jpg": [".pjp"],
+          "image/jpeg": [".pjp"],
         },
       },
       {
@@ -75,13 +75,13 @@ decode: {
       {
         description: "SVG image",
         accept: {
-          "image/svg": [".svg"],
+          "image/svg+xml": [".svg"],
         },
       },
       {
         description: "WEBP image",
         accept: {
-          "image/web": [".webp"],
+          "image/webp": [".webp"],
         },
       },
       {
@@ -130,5 +130,6 @@ decode: {
   },
 
   about: "./about.md",
+  module: "./jspaint-w93.js",
   document: "./index.html",
 }
