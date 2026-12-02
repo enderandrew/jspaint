@@ -118,6 +118,9 @@ function handle_data_loss() {
 class LocalSession {
 	constructor(session_id) {
 		this.id = session_id;
+		this.ended = false;
+		this.restoring = true;
+		this.backup_pending = false;
 		const ls_key = `image#${session_id}`;
 		log(`Local storage key: ${ls_key}`);
 		// save image to storage
@@ -126,6 +129,8 @@ class LocalSession {
 		/** The picture as last backed up (pixels_fingerprint), so an unchanged picture isn't written again. @type {string} */
 		this.saved_fingerprint = "";
 		this.save_image_to_storage_immediately = () => {
+			if (this.ended) { return; }
+			if (this.restoring) { this.backup_pending = true; return; }
 			const save_paused = handle_data_loss();
 			if (save_paused) {
 				return;
@@ -177,14 +182,27 @@ class LocalSession {
 		};
 		this.save_image_to_storage_soon = debounce(this.save_image_to_storage_immediately, 100);
 		// While the picture and its layers come back, the canvas area shows "Loading…" rather than a blank page
-		const loaded = begin_loading();
+		const finish_loading = begin_loading();
+		const loaded = () => {
+			if (!this.restoring) { return; }
+			this.restoring = false;
+			finish_loading();
+			if (!this.ended && this.backup_pending) {
+				this.backup_pending = false;
+				this.save_image_to_storage_soon();
+			}
+		};
+		this.finish_loading = loaded;
+		const is_current = () => !this.ended;
 		/** @param {ImageInfo} info */
 		const open_backup = (info) => {
+			if (!is_current()) { return; }
 			open_from_image_info(info, () => {
-				restore_layers_sidecar(session_id).finally(loaded);
-			}, loaded, true, true);
+				restore_layers_sidecar(session_id, is_current).finally(loaded);
+			}, loaded, true, true, is_current);
 		};
 		const from_local_storage = () => localStore.get(ls_key, (err, uri) => {
+			if (!is_current()) { return; }
 			if (err) {
 				loaded();
 				if (localStorageAvailable) {
@@ -197,9 +215,11 @@ class LocalSession {
 				}
 			} else if (uri) {
 				load_image_from_uri(uri).then((info) => {
+					if (!is_current()) { return; }
 					open_backup(info);
 					this.save_image_to_storage_soon(); // (moves the backup to IndexedDB)
 				}, (error) => {
+					if (!is_current()) { return; }
 					loaded();
 					show_error_message("Failed to open image from local storage.", error);
 				});
@@ -210,8 +230,10 @@ class LocalSession {
 			}
 		});
 		get_backup_image(session_id).catch(() => null).then((blob) => {
+			if (!is_current()) { return; }
 			if (!blob) { from_local_storage(); return; } // (an older backup, or none)
 			read_image_file(blob, (error, info) => {
+				if (!is_current()) { return; }
 				if (error) {
 					loaded();
 					show_error_message("Failed to open image from local storage.", error);
@@ -225,9 +247,11 @@ class LocalSession {
 		});
 	}
 	end() {
-		// Skip debounce and save immediately
+		if (this.ended) { return; }
 		this.save_image_to_storage_soon.cancel();
-		this.save_image_to_storage_immediately();
+		if (!this.restoring) { this.save_image_to_storage_immediately(); }
+		this.ended = true;
+		this.finish_loading();
 		// Remove session-related hooks
 		$G.off(".session-hook");
 	}
@@ -295,7 +319,7 @@ cursor_image.src = "images/cursors/default.png";
  * Each session only moves the tiles: FirebaseSession through its database, RESTSession through the Discord
  * activity's server (discord-activity/packages/server/src/rooms.ts).
  */
-function make_tiled_picture() {
+function make_tiled_picture(is_current = () => true) {
 	/** The picture as it was last sent or received, to find what changed. @type {ImageData | null} */
 	let synced = null;
 	/** Each tile's PNG as last sent or received, so the echo of our own change isn't taken for someone else's. @type {Record<string, string>} */
@@ -373,6 +397,7 @@ function make_tiled_picture() {
 				.filter(({ tile, uri }) => tile && typeof uri === "string" && (replace || known_tiles[tile.key] !== uri));
 			if (!incoming.length && !replace) { picture.loaded = true; return; }
 			const images = await Promise.all(incoming.map(({ uri }) => decode_tile(uri)));
+			if (!is_current()) { return; }
 			const before = canvas_image_data();
 			if (replace) {
 				// The whole picture: start from a blank one this size
@@ -409,6 +434,7 @@ function make_tiled_picture() {
 		/** Opens a picture from one PNG of all of it (a Firebase session saved before tiles). @param {string} uri */
 		async receive_one_image(uri) {
 			const img = await decode_tile(uri);
+			if (!is_current()) { return; }
 			const test_canvas = make_canvas(img);
 			if (!image_data_match(test_canvas.ctx.getImageData(0, 0, test_canvas.width, test_canvas.height), canvas_image_data(), 5)) {
 				picture.apply((ctx) => { /** @type {any} */ (ctx).copy(img); });
@@ -423,10 +449,12 @@ class FirebaseSession {
 	constructor(session_id) {
 		this.id = session_id;
 		this._fb_listeners = [];
+		this.ended = false;
 
 		file_name = `[Loading ${this.id}]`;
 		update_title();
 		const on_firebase_loaded = () => {
+			if (this.ended) { return; }
 			file_name = `[${this.id}]`;
 			update_title();
 			this.start();
@@ -447,6 +475,7 @@ class FirebaseSession {
 					FirebaseSession.fb_root = app.database().ref("/");
 					on_firebase_loaded();
 				}, (error) => {
+					if (this.ended) { return; }
 					log(error);
 					show_error_message("Failed to load Firebase; the document will not load, and changes will not be saved.");
 					file_name = `[Failed to load ${this.id}]`;
@@ -564,7 +593,7 @@ class FirebaseSession {
 		// (It used to be one PNG of the whole picture, <session>/data, sent in full on every change; a session that
 		// still has one is opened from it, then moved to tiles.)
 		this.fb_picture = this.fb.child("picture");
-		const picture = make_tiled_picture();
+		const picture = make_tiled_picture(() => !this.ended);
 		/** Sends the whole picture: a new session, a different size, or moving off the old format. */
 		const write_whole_picture = () => {
 			log("Write the whole picture to Firebase");
@@ -599,18 +628,22 @@ class FirebaseSession {
 			this.write_canvas_to_database_soon();
 		});
 		const failed_to_load = (error) => {
+			if (this.ended) { return; }
 			show_error_message("Failed to retrieve data from Firebase. The document will not load, and changes will not be saved.", error);
 			file_name = `[Failed to load ${this.id}]`;
 			update_title();
 		};
 		/** @param {{ width?: number, height?: number, tiles?: Record<string, string> } | null} value */
 		const receive_picture = async (value) => {
+			if (this.ended) { return; }
 			if (!value || !value.tiles || !(value.width > 0) || !(value.height > 0)) {
 				if (picture.loaded) { return; } // (someone cleared it mid-session; what's here is sent with the next change)
 				// No tiles yet: a new session (send this picture), or one saved before tiles (one big PNG at <session>/data)
 				const old = await this.fb.child("data").once("value").then((snap) => snap.val(), () => null);
+				if (this.ended) { return; }
 				if (typeof old === "string" && old.startsWith("data:image/")) {
 					await picture.receive_one_image(old);
+					if (this.ended) { return; }
 					write_whole_picture();
 					this.fb.child("data").remove();
 				} else {
@@ -685,10 +718,10 @@ class FirebaseSession {
 		*/
 	}
 	end() {
-		this.ended = true; // (a cursor update still waiting isn't sent)
-		// Skip debounce and save immediately
-		this.write_canvas_to_database_soon.cancel();
-		this.write_canvas_to_database_immediately();
+		if (this.ended) { return; }
+		this.ended = true;
+		this.write_canvas_to_database_soon?.cancel();
+		this.write_canvas_to_database_immediately?.();
 		// Remove session-related hooks
 		$G.off(".session-hook");
 		// $canvas_area.off("pointerdown.session-hook");
@@ -699,7 +732,7 @@ class FirebaseSession {
 		});
 		this._fb_listeners.length = 0;
 		// Remove the user from the session
-		this.fb_user.remove();
+		this.fb_user?.remove().catch(log);
 		// Remove any cursor elements
 		$app.find(".user-cursor").remove();
 		// Reset to "untitled"
@@ -983,7 +1016,7 @@ class RESTSession {
 	constructor(session_id) {
 		this.id = session_id;
 		this.url = `/api/rooms/${encodeURIComponent(session_id)}/picture`;
-		this.picture = make_tiled_picture();
+		this.picture = make_tiled_picture(() => !this.ended);
 		/** The room's version we're up to. */
 		this.version = 0;
 		this.ended = false;
@@ -1045,6 +1078,7 @@ class RESTSession {
 				const response = await fetch(`${this.url}?since=${this.version}${wait}`, { signal: this.poll_abort.signal, cache: "no-store" });
 				if (this.ended) { return; }
 				const update = response.status === 200 ? await response.json() : null;
+				if (this.ended) { return; }
 				if (update && update.empty) {
 					// A new room: ours is its picture
 					if (!this.picture.loaded) {
@@ -1055,6 +1089,7 @@ class RESTSession {
 					await new Promise((resolve) => { setTimeout(resolve, 1000); });
 				} else if (update) {
 					await this.picture.receive(update, update.whole);
+					if (this.ended) { return; }
 					this.version = update.version;
 				} else if (response.status !== 204) {
 					throw new Error(`HTTP ${response.status}`);
@@ -1062,6 +1097,7 @@ class RESTSession {
 				if (failures) {
 					failures = 0;
 				}
+				if (this.ended) { return; }
 				file_name = `[${this.id}]`;
 				update_title();
 			} catch (error) {
@@ -1076,6 +1112,7 @@ class RESTSession {
 		}
 	}
 	end() {
+		if (this.ended) { return; }
 		this.ended = true;
 		this.poll_abort?.abort();
 		// Skip debounce and save immediately
@@ -1101,25 +1138,28 @@ const end_current_session = () => {
 		current_session = null;
 	}
 };
-const generate_session_id = () => (Math.random() * (2 ** 32)).toString(16).replace(".", "");
+const generate_session_id = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
 const update_session_from_location_hash = () => {
 	const session_match = location.hash.match(/^#?(?:.*,)?(session|local):(.*)$/i);
 	const load_from_url_match = location.hash.match(/^#?(?:.*,)?(load):(.*)$/i);
 	if (session_match) {
 		const local = session_match[1].toLowerCase() === "local";
 		const session_id = session_match[2];
+		let decoded_session_id;
+		try { decoded_session_id = decodeURIComponent(session_id); }
+		catch { show_error_message("Invalid session ID encoding."); return; }
 		if (session_id === "") {
 			log("Invalid session ID; session ID cannot be empty");
 			end_current_session();
 		} else if (!local && session_id.match(/[./[\]#$]/)) {
 			log("Session ID is not a valid Firebase location; it cannot contain any of ./[]#$");
 			end_current_session();
-		} else if (!session_id.match(/[-0-9A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u02af\u1d00-\u1d25\u1d62-\u1d65\u1d6b-\u1d77\u1d79-\u1d9a\u1e00-\u1eff\u2090-\u2094\u2184-\u2184\u2488-\u2490\u271d-\u271d\u2c60-\u2c7c\u2c7e-\u2c7f\ua722-\ua76f\ua771-\ua787\ua78b-\ua78c\ua7fb-\ua7ff\ufb00-\ufb06]+/)) {
+		} else if (!decoded_session_id.match(/^[-0-9A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u02af\u1d00-\u1d25\u1d62-\u1d65\u1d6b-\u1d77\u1d79-\u1d9a\u1e00-\u1eff\u2090-\u2094\u2184-\u2184\u2488-\u2490\u271d-\u271d\u2c60-\u2c7c\u2c7e-\u2c7f\ua722-\ua76f\ua771-\ua787\ua78b-\ua78c\ua7fb-\ua7ff\ufb00-\ufb06]+$/) || decoded_session_id.length > 200) {
 			log("Invalid session ID; it must consist of 'alphanumeric-esque' characters");
 			end_current_session();
 		} else if (
 			current_session && current_session.id === session_id &&
-			local === (current_session instanceof LocalSession)
+			(local || !multi_user_available) === (current_session instanceof LocalSession)
 		) {
 			log("Hash changed but the session ID and session type are the same");
 		} else {
@@ -1149,7 +1189,9 @@ const update_session_from_location_hash = () => {
 			}
 		}
 	} else if (load_from_url_match) {
-		const url = decodeURIComponent(load_from_url_match[2]);
+		let url;
+		try { url = decodeURIComponent(load_from_url_match[2]); }
+		catch { show_error_message("Invalid image URL encoding."); return; }
 
 		const uris = get_uris(url);
 		if (uris.length === 0) {
@@ -1162,9 +1204,11 @@ const update_session_from_location_hash = () => {
 		end_current_session();
 		change_url_param("local", generate_session_id());
 
+		const target_session = current_session;
+		const is_current = () => Boolean(target_session) && current_session === target_session;
 		load_image_from_uri(url).then((info) => {
-			open_from_image_info(info, null, null, true, true);
-		}, show_resource_load_error_message);
+			if (is_current()) { open_from_image_info(info, null, null, true, true, is_current); }
+		}, (error) => { if (is_current()) { show_resource_load_error_message(error); } });
 
 	} else {
 		log("No session ID in hash");

@@ -13,7 +13,10 @@
  * @param {Record<string, any>} [props]
  */
 function track_app_event(name, props) {
-	posthog?.capture(name, props);
+	try {
+		if (document.querySelector('meta[name="jspaint-host"]')?.getAttribute("content") === "windows93") { return; }
+		if (typeof posthog !== "undefined") { posthog?.capture?.(name, props); }
+	} catch { /* Analytics must not interrupt painting. */ }
 }
 
 /**
@@ -26,6 +29,7 @@ function track_app_event(name, props) {
  */
 function track_app_error(kind, error) {
 	try {
+		if (document.querySelector('meta[name="jspaint-host"]')?.getAttribute("content") === "windows93" || typeof posthog === "undefined") { return; }
 		if (posthog?.captureException) {
 			posthog.captureException(error, { error_kind: kind });
 		} else if (posthog) {

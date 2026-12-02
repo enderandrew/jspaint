@@ -73,7 +73,7 @@ function get_all_url_params() {
 		} else {
 			const param_name = param_decl.slice(0, colon_index);
 			const param_value = param_decl.slice(colon_index + 1);
-			params[param_name] = decodeURIComponent(param_value);
+			try { params[param_name] = decodeURIComponent(param_value); } catch { /* Ignore malformed URL settings. */ }
 		}
 	});
 	for (const [param_name, param_type] of Object.entries(param_types)) {
@@ -985,9 +985,12 @@ async function load_image_from_uri(uri) {
  * @param {() => void} [canceled]
  * @param {boolean} [into_existing_session]
  * @param {boolean} [from_session_load]
+ * @param {() => boolean} [is_current] - guard asynchronous document restoration
  */
-function open_from_image_info(info, callback, canceled, into_existing_session, from_session_load) {
+function open_from_image_info(info, callback, canceled, into_existing_session, from_session_load, is_current = () => true) {
+	if (!is_current()) { canceled?.(); return; }
 	are_you_sure(({ canvas_modified_while_loading } = {}) => {
+		if (!is_current()) { canceled?.(); return; }
 		deselect();
 		cancel();
 

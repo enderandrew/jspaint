@@ -53,8 +53,26 @@ const never = (/** @type {string} */ file) =>
 	/(^|\/)\.[^/]+$/.test(file) || // dotfiles
 	/(^|\/)(package(-lock)?\.json|tsconfig\.json|eslint\.config\.[cm]?js|cspell\.json)$/.test(file);
 
+// Restrict recursive deletion to disposable build directories owned by this script.
+if (path.dirname(dist) !== root || !/^(?:dist|[a-z0-9][a-z0-9_-]*-dist)$/i.test(path.basename(dist))) {
+	throw new Error("Build output must be a direct child named dist or *-dist: " + dist);
+}
+const build_marker = path.join(dist, ".jspaint-build-output");
+const output_stat = fs.lstatSync(dist, { throwIfNoEntry: false });
+if (output_stat) {
+	if (!output_stat.isDirectory() || output_stat.isSymbolicLink()) {
+		throw new Error("Refusing non-directory or symlink output: " + dist);
+	}
+	if (fs.readdirSync(dist).length) {
+		const marker_stat = fs.lstatSync(build_marker, { throwIfNoEntry: false });
+		if (!marker_stat?.isFile() || marker_stat.isSymbolicLink() || fs.readFileSync(build_marker, "utf8") !== "jspaint static build\n") {
+			throw new Error("Refusing nonempty unmarked output; move the old build aside first: " + dist);
+		}
+	}
+}
 fs.rmSync(dist, { recursive: true, force: true });
 fs.mkdirSync(dist, { recursive: true });
+fs.writeFileSync(build_marker, "jspaint static build\n");
 
 let count = 0;
 let bytes = 0;

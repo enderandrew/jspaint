@@ -55,7 +55,7 @@ async function with_store(mode, operate) {
 	return new Promise((resolve, reject) => {
 		const transaction = db.transaction(STORE, mode);
 		const request = operate(transaction.objectStore(STORE));
-		request.onsuccess = () => { resolve(request.result); };
+		transaction.oncomplete = () => { resolve(request.result); };
 		request.onerror = () => { reject(request.error || new Error("IndexedDB request failed")); };
 		transaction.onabort = () => { reject(transaction.error || new Error("IndexedDB transaction aborted")); };
 	});
@@ -128,8 +128,8 @@ async function save_layers_sidecar(session_id, callback = () => {}) {
 	const page_properties = get_page_properties();
 	const has_page_properties = Object.values(page_properties).some((value) => value !== "" && value !== 0);
 	if (stickers.length === 0 && text_layers.length === 0 && blocks.length === 0 && !site_page && !has_page_properties) {
-		remove_layers_sidecar(session_id);
-		callback();
+		try { await remove_layers_sidecar(session_id, true); callback(); }
+		catch (error) { callback(error); }
 		return;
 	}
 	const sticker_records = [];
@@ -164,7 +164,7 @@ async function save_layers_sidecar(session_id, callback = () => {}) {
  * @param {string} session_id
  * @returns {Promise<void>}
  */
-async function restore_layers_sidecar(session_id) {
+async function restore_layers_sidecar(session_id, is_current = () => true) {
 	const key = sidecar_key(session_id);
 	/** @type {{ stickers?: any[], text_layers?: TextLayerSnapshot[], blocks?: BlockSnapshot[], site_page?: { site: string, page: string, guest?: { site: string, key: string } | null, fresh?: boolean, copy_of?: string } | null, page_properties?: Partial<import("./page-properties.js").PageProperties> } | null} */
 	let data = null;
@@ -186,19 +186,22 @@ async function restore_layers_sidecar(session_id) {
 			} catch (_error2) { /* nothing usable */ }
 		}
 	}
-	if (!data) { return; }
+	if (!data || !is_current()) { return; }
 	try {
 		/** @type {StickerSnapshot[]} */
 		const sticker_snapshots = [];
 		for (const record of data.stickers || []) {
 			const blob = record.blob instanceof Blob ? record.blob : await (await fetch(record.data_url)).blob();
+			if (!is_current()) { return; }
 			const source = await register_sticker_source(blob, { path: typeof record.path === "string" ? record.path : "" });
+			if (!is_current()) { return; }
 			const snapshot = { ...record, source_id: source.id };
 			delete snapshot.blob;
 			delete snapshot.data_url;
 			delete snapshot.path;
 			sticker_snapshots.push(snapshot);
 		}
+		if (!is_current()) { return; }
 		if (data.page_properties && typeof data.page_properties === "object") {
 			set_page_properties(data.page_properties, false); // before the blocks: the sections stack in the column this describes
 		}
@@ -231,12 +234,13 @@ async function restore_layers_sidecar(session_id) {
 }
 
 /** @param {string} session_id */
-function remove_layers_sidecar(session_id) {
+function remove_layers_sidecar(session_id, strict = false) {
 	const key = sidecar_key(session_id);
 	try {
 		localStorage.removeItem(key);
 	} catch (_error) { /* ignore */ }
-	with_store("readwrite", (store) => store.delete(key)).catch(() => {});
+	const deleting = with_store("readwrite", (store) => store.delete(key));
+	return strict ? deleting : deleting.catch(() => {});
 }
 
 export { get_backup_image, list_backup_images, put_backup_image, remove_backup_image, remove_layers_sidecar, restore_layers_sidecar, save_layers_sidecar };
