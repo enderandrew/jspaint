@@ -10,6 +10,7 @@ import { show_error_message } from "./functions.js";
 import { get_help_folder_icon, make_canvas } from "./helpers.js";
 import { apply_image_transformation } from "./image-manipulation.js";
 import { showMessageBox } from "./msgbox.js";
+import { capture_parody_target } from "./parody-lifecycle.js";
 
 const HELPER_PATH = "images/clippy.jpg";
 
@@ -20,7 +21,7 @@ let helper_promise = null;
 export function load_helper() {
 	helper_promise ??= new Promise((resolve, reject) => {
 		const img = new Image();
-		img.onload = () => resolve(cut_out_background(img));
+		img.onload = () => { try { resolve(cut_out_background(img)); } catch (error) { reject(error); } };
 		img.onerror = () => reject(new Error(`Couldn't load ${HELPER_PATH}`));
 		img.src = HELPER_PATH;
 	});
@@ -81,7 +82,6 @@ function cut_out_background(img) {
 export function fill_from_surroundings(target_ctx, region) {
 	const width = target_ctx.canvas.width;
 	const height = target_ctx.canvas.height;
-	const canvas_data = main_ctx.getImageData(0, 0, main_canvas.width, main_canvas.height).data;
 	const x0 = Math.round(region.x);
 	const y0 = Math.round(region.y);
 	const x1 = x0 + Math.round(region.width); // just past the right edge
@@ -89,11 +89,16 @@ export function fill_from_surroundings(target_ctx, region) {
 
 	/** The colors along one side, or null if that side is off the canvas. */
 	const strip = (/** @type {number} */ length, /** @type {(i: number) => [number, number]} */ at) => {
+		const [sx, sy] = at(0), [ex, ey] = at(length - 1);
+		const left = Math.min(sx, ex), top = Math.min(sy, ey);
+		const w = Math.abs(ex - sx) + 1, h = Math.abs(ey - sy) + 1;
+		if (left < 0 || top < 0 || left+w > main_canvas.width || top+h > main_canvas.height) { return null; }
+		const canvas_data = main_ctx.getImageData(left, top, w, h).data;
 		const colors = new Float32Array(length * 3);
 		for (let i = 0; i < length; i++) {
 			const [cx, cy] = at(i);
 			if (cx < 0 || cy < 0 || cx >= main_canvas.width || cy >= main_canvas.height) { return null; }
-			const p = (cy * main_canvas.width + cx) * 4;
+			const p = ((cy - top) * w + cx - left) * 4;
 			const a = canvas_data[p + 3] / 255; // transparent areas count as white
 			colors[i * 3] = canvas_data[p] * a + 255 * (1 - a);
 			colors[i * 3 + 1] = canvas_data[p + 1] * a + 255 * (1 - a);
@@ -171,13 +176,15 @@ export async function content_aware_fill() {
 		});
 		return;
 	}
+	const target = capture_parody_target();
 	let helper;
 	try {
 		helper = await load_helper();
 	} catch (error) {
-		show_error_message(`Content-Aware Fill couldn't find its assistant. Add an image named ${HELPER_PATH}.`, error);
+		if (target.is_current()) { show_error_message(`Content-Aware Fill couldn't find its assistant. Add an image named ${HELPER_PATH}.`, error); }
 		return;
 	}
+	if (!target.is_current()) { return; }
 	const answer = await showMessageBox({
 		title: "Content-Aware Fill",
 		iconID: "info",
@@ -188,7 +195,7 @@ export async function content_aware_fill() {
 		],
 	});
 	if (answer !== "yes" && answer !== "no") { return; } // closed
-	if (!selection) { return; } // deselected in the meantime
+	if (!target.is_current()) { return; } // document or selection changed
 
 	const region = { x: selection.x, y: selection.y, width: selection.width, height: selection.height };
 	apply_image_transformation({

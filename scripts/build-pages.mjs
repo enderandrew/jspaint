@@ -13,6 +13,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { parse_build_arguments } from "./build-arguments.mjs";
+import { generate_ai_manifest } from "./generate-ai-manifest.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const { directory, optimized } = parse_build_arguments(process.argv.slice(2), "pages-dist");
@@ -108,6 +109,8 @@ for (const [folder, wanted] of Object.entries(folders)) {
 }
 
 console.log(`${path.relative(root, dist) || "."}: ${count} files, ${(bytes / 1024 / 1024).toFixed(1)} MB`);
+
+generate_ai_manifest(dist);
 
 if (optimizer) {
 	await optimizer.optimize_production(dist, { profile: "pages" });

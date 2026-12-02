@@ -2261,9 +2261,7 @@ function undoable({ name, icon, use_loose_canvas_changes, soft, assume_saved }, 
 		window.console?.log(`History node switched during undoable callback for ${name}, from`, before_callback_history_node, "to", current_history_node);
 	}
 
-	ai_mode_settle(); // AI Mode: turn whatever was drawn into the hidden painting
-
-	const image_data = main_ctx.getImageData(0, 0, main_canvas.width, main_canvas.height);
+	const image_data = ai_mode_settle() || main_ctx.getImageData(0, 0, main_canvas.width, main_canvas.height);
 
 	redos.length = 0;
 	undos.push(current_history_node);
@@ -2306,8 +2304,7 @@ function undoable({ name, icon, use_loose_canvas_changes, soft, assume_saved }, 
 function make_or_update_undoable(undoable_meta, undoable_action) {
 	if (current_history_node.futures.length === 0 && undoable_meta.match(current_history_node)) {
 		undoable_action();
-		ai_mode_settle(); // AI Mode: turn whatever was drawn into the hidden painting
-		current_history_node.image_data = main_ctx.getImageData(0, 0, main_canvas.width, main_canvas.height);
+		current_history_node.image_data = ai_mode_settle() || main_ctx.getImageData(0, 0, main_canvas.width, main_canvas.height);
 		current_history_node.selection_image_data = selection && selection.canvas.ctx.getImageData(0, 0, selection.canvas.width, selection.canvas.height);
 		current_history_node.selection_x = selection && selection.x;
 		current_history_node.selection_y = selection && selection.y;

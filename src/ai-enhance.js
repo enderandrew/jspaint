@@ -1,5 +1,5 @@
 // @ts-check
-/* global $status_text, root_history_node */
+/* global $status_text, current_history_node */
 
 // AI > Enhance!: a parody "AI upscaler", like "zoom... enhance!" in crime dramas.
 // After a convincing progress dialog, it pixelates the picture (or the selection), and every Enhance
@@ -9,6 +9,7 @@
 import { $DialogWindow } from "./$ToolWindow.js";
 import { E, get_help_folder_icon } from "./helpers.js";
 import { apply_image_transformation } from "./image-manipulation.js";
+import { capture_parody_target, parody_task } from "./parody-lifecycle.js";
 
 const STEPS = [
 	"Loading neural network...",
@@ -22,18 +23,15 @@ const STEPS = [
 const ETAS = ["3 seconds", "2 hours", "45 minutes", "1 second", "Calculating...", "Almost there", "0 seconds"];
 const DURATION = 2600; // ms of very serious computation
 
-let enhance_count = 0;
-/** @type {object | null} */
-let enhanced_document = null;
+/** Counts enhancements on the active history branch. */
+const enhanced_steps = new WeakSet();
 let busy = false;
-
-/** The block size for the next Enhance: 4px, then 8, 16, 32, 64 on the same document. */
 function next_block_size() {
-	if (enhanced_document !== root_history_node) {
-		enhanced_document = root_history_node;
-		enhance_count = 0;
+	let count = 0;
+	for (let node = current_history_node; node; node = node.parent) {
+		if (enhanced_steps.has(node)) { count++; }
 	}
-	return Math.min(64, 4 * 2 ** enhance_count);
+	return Math.min(64, 4 * 2 ** count);
 }
 
 /**
@@ -70,20 +68,21 @@ export function show_enhance_dialog() {
 	const $step = $(E("p")).text(STEPS[0]).appendTo($w.$main);
 	const $progress = $(E("progress")).attr({ max: 100, value: 0 }).appendTo($w.$main);
 	const $eta = $(E("p")).text(`Estimated time remaining: ${ETAS[0]}`).appendTo($w.$main);
-	let canceled = false;
+	const task = parody_task();
+	const target = capture_parody_target();
 	$w.$Button("Cancel", () => {
-		canceled = true;
 		$w.close();
 	});
 	$w.on("close", () => {
-		canceled = true;
+		task.cancel();
 		busy = false;
 	});
 	$w.center();
 
 	const started = performance.now();
 	const tick = () => {
-		if (canceled) { return; }
+		if (task.signal.aborted) { return; }
+		if (!target.is_current()) { $w.close(); return; }
 		const t = Math.min(1, (performance.now() - started) / DURATION);
 		// a progress bar that, like all progress bars, is mostly made up
 		const shown = t < 0.9 ? Math.round(100 * Math.sqrt(t) * 0.94) : Math.round(100 * t);
@@ -92,7 +91,7 @@ export function show_enhance_dialog() {
 		$step.text(STEPS[step]);
 		$eta.text(`Estimated time remaining: ${ETAS[step]}`);
 		if (t < 1) {
-			setTimeout(tick, 60);
+			task.later(tick, 60);
 			return;
 		}
 		$w.close();
@@ -104,13 +103,13 @@ export function show_enhance_dialog() {
 /** Does the actual "enhancing". */
 export function enhance() {
 	const block = next_block_size();
-	enhance_count++;
 	apply_image_transformation({
 		name: "Enhance!",
 		icon: get_help_folder_icon("p_stretch_both.png"),
 	}, (original_canvas, _original_ctx, _new_canvas, new_ctx) => {
 		pixelate(original_canvas, new_ctx, block);
 	});
+	enhanced_steps.add(current_history_node);
 	const detail = (block * block * 100).toLocaleString("en-US");
 	$status_text.text(`✨ Enhanced! Now with ${detail}% more detail. Enhance again for even more.`);
 }

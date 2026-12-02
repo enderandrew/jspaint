@@ -11,6 +11,7 @@ import { send_to_therapy } from "./ai-assistant.js";
 import { E } from "./helpers.js";
 import { showMessageBox } from "./msgbox.js";
 import { get_plan, show_paint_plus } from "./paint-plus.js";
+import { parody_task } from "./parody-lifecycle.js";
 
 /**
  * A little progress window with changing steps. Resolves true when done, false if closed.
@@ -27,8 +28,9 @@ function progress(title, steps, duration = 3000, class_name = "joke-progress-win
 		const $step = $(E("p")).css({ margin: "0 0 8px", minHeight: "2.5em" }).appendTo($w.$main);
 		const $bar = $(E("progress")).attr({ max: 100, value: 0 }).css({ width: "100%" }).appendTo($w.$main);
 		let done = false;
+		const task = parody_task();
 		$w.$Button("Cancel", () => { $w.close(); });
-		$w.on("close", () => { if (!done) { resolve(false); } });
+		$w.on("close", () => { task.cancel(); if (!done) { resolve(false); } });
 		$w.center();
 		const started = performance.now();
 		const tick = () => {
@@ -37,7 +39,7 @@ function progress(title, steps, duration = 3000, class_name = "joke-progress-win
 			$bar.attr("value", Math.round(t * 100));
 			$step.text(steps[Math.min(steps.length - 1, Math.floor(t * steps.length))]);
 			if (t < 1) {
-				setTimeout(tick, 50);
+				task.later(tick, 50);
 				return;
 			}
 			done = true;

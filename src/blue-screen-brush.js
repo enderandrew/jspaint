@@ -10,6 +10,7 @@
 import { get_tool_by_id, select_tool } from "./functions.js";
 import { $G, E, make_canvas } from "./helpers.js";
 import { TOOL_BRUSH } from "./tools.js";
+import { claim_parody_ink, release_parody_ink, parody_task } from "./parody-lifecycle.js";
 
 const BLUE = "#0000aa";
 const GRAY = "#aaaaaa";
@@ -43,6 +44,9 @@ let strokes = 0;
 let last_history_node = null;
 /** @type {HTMLElement | null} */
 let $crash = null;
+let crash_task = parody_task();
+let activation_task = parody_task();
+let dismiss_crash = () => {};
 
 export function is_blue_screen_brush_active() {
 	return active;
@@ -82,6 +86,11 @@ function use_blue_screen_colors() {
 
 export function start_blue_screen_brush() {
 	if (active) { return; }
+	claim_parody_ink("blue-screen", () => stop_blue_screen_brush());
+	activation_task.cancel();
+	activation_task = parody_task();
+	strokes = 0;
+	last_history_node = current_history_node;
 	colors_before = { foreground: selected_colors.foreground, background: selected_colors.background, ternary: selected_colors.ternary };
 	active = true;
 	select_tool(get_tool_by_id(TOOL_BRUSH));
@@ -95,6 +104,10 @@ export function start_blue_screen_brush() {
 export function stop_blue_screen_brush(restore_colors = true) {
 	if (!active) { return; }
 	active = false;
+	release_parody_ink("blue-screen");
+	activation_task.cancel();
+	dismiss_crash();
+	pattern = null;
 	if (restore_colors && colors_before) {
 		selected_colors.foreground = colors_before.foreground;
 		selected_colors.background = colors_before.background;
@@ -150,17 +163,22 @@ export function show_crash_screen() {
 	document.body.append(screen);
 	screen.focus();
 	$crash = screen;
-	const dismiss = (/** @type {Event} */ event) => {
-		event.preventDefault();
-		event.stopPropagation();
+	crash_task.cancel();
+	crash_task = parody_task();
+	const dismiss = (/** @type {Event | undefined} */ event) => {
+		event?.preventDefault();
+		event?.stopPropagation();
+		crash_task.cancel();
 		window.removeEventListener("keydown", dismiss, true);
 		screen.removeEventListener("pointerdown", dismiss);
 		screen.remove();
 		$crash = null;
-		$status_text.text("Blue Screen Brush: recovered from a fatal exception. Your picture is fine. Probably.");
+		dismiss_crash = () => {};
+		if (active) { $status_text.text("Blue Screen Brush: recovered from a fatal exception. Your picture is fine. Probably."); }
 	};
+	dismiss_crash = () => dismiss(undefined);
 	// after a moment, so the key or click that caused it doesn't dismiss it
-	setTimeout(() => {
+	crash_task.later(() => {
 		window.addEventListener("keydown", dismiss, true);
 		screen.addEventListener("pointerdown", dismiss);
 	}, 300);
@@ -181,9 +199,12 @@ $G.on("option-changed", () => {
 $G.on("history-update", () => {
 	const previous = last_history_node;
 	last_history_node = current_history_node;
+	if (active && previous && current_history_node !== previous && !current_history_node.parent) {
+		stop_blue_screen_brush(); return;
+	}
 	if (!active || !previous || current_history_node.parent !== previous) { return; } // only new steps (or redo), not undo
 	strokes++;
 	if (strokes === FIRST_CRASH || (strokes > FIRST_CRASH && (strokes - FIRST_CRASH) % CRASH_EVERY === 0)) {
-		setTimeout(show_crash_screen, 150);
+		activation_task.later(() => { if (active) { show_crash_screen(); } }, 150);
 	}
 });

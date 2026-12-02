@@ -145,7 +145,8 @@
     "build-w93:optimized": "node scripts/build-w93.mjs --optimized",
     "test:production-build": "node --test test/production-bundler.test.mjs && start-server-and-test test:start-server http://localhost:11822 production-build:smoke",
     "production-build:smoke": "node test/production-build.mjs",
-    "test:performance": "node --test test/performance.test.mjs"
+    "test:performance": "node --test test/performance.test.mjs",
+    "generate:ai-manifest": "node scripts/generate-ai-manifest.mjs"
   },
   "repository": {
     "type": "git",

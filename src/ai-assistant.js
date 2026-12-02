@@ -177,6 +177,14 @@ const told = new Set();
 let bubble_timer;
 /** @type {number | undefined} */
 let idle_timer;
+let hide_timer;
+let therapy_timer;
+let startup_timer;
+function clear_assistant_delays() {
+	clearTimeout(hide_timer);
+	clearTimeout(therapy_timer);
+	clearTimeout(startup_timer);
+}
 let undo_streak = 0;
 let actions = 0;
 /** @type {object | null} */
@@ -425,7 +433,7 @@ function chime_in(key, tip) {
 
 function reset_idle_timer() {
 	clearTimeout(idle_timer);
-	if (!visible) { return; }
+	if (!visible || document.hidden) { return; }
 	idle_timer = window.setTimeout(() => {
 		if (!bubble_is_asking()) {
 			last_context_tip = Date.now();
@@ -442,6 +450,7 @@ export function is_assistant_visible() {
 /** @param {{ greet?: boolean, remember?: boolean }} [options] */
 export function show_assistant({ greet = true, remember = true } = {}) {
 	if (visible) { return; }
+	clear_assistant_delays();
 	visible = true;
 	if (remember) {
 		try { localStorage.removeItem(STORAGE_KEY); } catch { /* fine */ }
@@ -460,12 +469,13 @@ export function show_assistant({ greet = true, remember = true } = {}) {
 
 export function hide_assistant() {
 	if (!visible) { return; }
+	clear_assistant_delays();
 	try { localStorage.setItem(STORAGE_KEY, "1"); } catch { /* fine */ }
 	say(GOODBYE);
 	visible = false;
 	clearTimeout(idle_timer);
 	const root = $root;
-	setTimeout(() => {
+	hide_timer = setTimeout(() => {
 		if (!visible && root) {
 			root.hidden = true;
 			hide_bubble();
@@ -480,17 +490,18 @@ export function hide_assistant() {
  */
 export function send_to_therapy(away_ms = 60 * 1000) {
 	if (!visible || !$root) { return false; }
+	clear_assistant_delays();
 	say("I've seen your mental imagery. I'm going to need to talk to someone about it. Back in a minute.");
 	visible = false;
 	clearTimeout(idle_timer);
 	const root = $root;
-	setTimeout(() => {
+	hide_timer = setTimeout(() => {
 		if (!visible) {
 			root.hidden = true;
 			hide_bubble();
 		}
 	}, 3500);
-	setTimeout(() => {
+	therapy_timer = setTimeout(() => {
 		let hidden_meanwhile = false;
 		try { hidden_meanwhile = localStorage.getItem(STORAGE_KEY) === "1"; } catch { /* fine */ }
 		if (visible || hidden_meanwhile) { return; }
@@ -538,9 +549,11 @@ for (const type of ["pointerdown", "keydown"]) {
 	window.addEventListener(type, reset_idle_timer, { capture: true, passive: true });
 }
 
+document.addEventListener("visibilitychange", reset_idle_timer);
+
 // Show up on page load, unless turned off before (or in an automated browser, such as the UI tests)
 let hidden_before = false;
 try { hidden_before = localStorage.getItem(STORAGE_KEY) === "1"; } catch { /* fine */ }
 if (!hidden_before && !navigator.webdriver) {
-	setTimeout(() => show_assistant({ remember: false }), 3000);
+	startup_timer = setTimeout(() => show_assistant({ remember: false }), 3000);
 }

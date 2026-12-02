@@ -11,6 +11,7 @@ import { $DialogWindow } from "./$ToolWindow.js";
 import { find_sources } from "./ai-mode.js";
 import { E, get_help_folder_icon, make_canvas } from "./helpers.js";
 import { apply_image_transformation } from "./image-manipulation.js";
+import { capture_parody_target, parody_task } from "./parody-lifecycle.js";
 
 const PREVIEW_SIZE = 180;
 const DURATION = 3000;
@@ -18,7 +19,8 @@ const PAPERCLIP = /\b(clippy|paper ?clips?|office assistant)\b/i;
 
 /** @type {(OSGUI$Window & I$DialogWindow) | null} */
 let $prompt_window = null;
-let busy = false;
+/** @type {ReturnType<typeof parody_task> | null} */
+let generation_task = null;
 
 /** A number from the prompt text, so the same prompt gives the same picture. */
 function seed_from(/** @type {string} */ text) {
@@ -143,7 +145,7 @@ function caption_for(/** @type {string} */ prompt, /** @type {HTMLImageElement |
  * @param {(t: number) => void} on_progress
  * @returns {Promise<boolean>} false if canceled (the window closed)
  */
-function animate_preview(preview, result, on_progress) {
+function animate_preview(preview, result, on_progress, task, valid) {
 	const ctx = preview.ctx;
 	const pattern = ctx.createPattern(result, "no-repeat");
 	const noise = ctx.createImageData(preview.width, preview.height);
@@ -154,8 +156,9 @@ function animate_preview(preview, result, on_progress) {
 	ctx.putImageData(noise, 0, 0);
 	const started = performance.now();
 	return new Promise((resolve) => {
+		task.signal.addEventListener("abort", () => resolve(false), { once: true });
 		const tick = () => {
-			if (!$prompt_window || $prompt_window.closed) {
+			if (task.signal.aborted || !valid()) {
 				resolve(false);
 				return;
 			}
@@ -182,7 +185,7 @@ function animate_preview(preview, result, on_progress) {
 				ctx.stroke();
 			}
 			ctx.restore();
-			setTimeout(tick, 40);
+			task.later(tick, 40);
 		};
 		tick();
 	});
@@ -201,12 +204,15 @@ async function generate(prompt) {
 		$status.text("Please describe the image you want. Our AI can't read minds. Yet.");
 		return;
 	}
-	if (busy) { return; }
-	busy = true;
+	if (generation_task) { return; }
+	const task = generation_task = parody_task();
+	const target_at_start = capture_parody_target();
+	const valid = () => !task.signal.aborted && $prompt_window === $w && !$w.closed && target_at_start.is_current();
 	const $generate = $w.$buttons.find(".ai-prompt-generate").prop("disabled", true);
 	const $preview = $w.$main.find(".ai-prompt-preview");
 	try {
 		const img = await pick_image(prompt);
+		if (!valid()) { if (!$w.closed) { $status.text("Generation canceled: the document changed."); } return; }
 
 		// the preview has the shape of what it's going to fill
 		const target = selection ? selection.source_canvas : null;
@@ -222,8 +228,8 @@ async function generate(prompt) {
 		const finished = await animate_preview(preview, small_result, (t) => {
 			const step = Math.min(steps, Math.floor(t * steps) + 1);
 			$status.text(t < 1 ? `Denoising... step ${step} of ${steps}` : "Done!");
-		});
-		if (!finished) { return; }
+		}, task, valid);
+		if (!finished || !valid()) { if (!$w.closed) { $status.text("Generation canceled: the document changed."); } return; }
 
 		apply_image_transformation({
 			name: `Generate "${prompt.length > 30 ? `${prompt.slice(0, 30).trim()}...` : prompt}"`,
@@ -234,9 +240,12 @@ async function generate(prompt) {
 		const caption = caption_for(prompt, img);
 		$status.text(caption);
 		$status_text.text(`🎨 ${caption}`);
+	} catch (error) {
+		if (valid()) { $status.text("Generation failed. Please try again."); console.warn(error); }
 	} finally {
-		busy = false;
-		$generate.prop("disabled", false);
+		task.cancel();
+		if (generation_task === task) { generation_task = null; }
+		if (!$w.closed) { $generate.prop("disabled", false); }
 	}
 }
 
@@ -278,7 +287,11 @@ export function show_prompt_box() {
 		$w.close();
 	});
 	$w.on("close", () => {
-		if ($prompt_window === $w) { $prompt_window = null; }
+		if ($prompt_window === $w) {
+			generation_task?.cancel();
+			generation_task = null;
+			$prompt_window = null;
+		}
 	});
 	$w.center();
 	$textarea.trigger("focus");

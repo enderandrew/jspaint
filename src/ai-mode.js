@@ -16,14 +16,17 @@
 import { are_you_sure, cancel, deselect, reset_canvas_and_history, reset_file, show_error_message, undoable, update_title } from "./functions.js";
 import { $G, make_canvas } from "./helpers.js";
 import { showMessageBox } from "./msgbox.js";
+import { capture_parody_target, claim_parody_ink, release_parody_ink } from "./parody-lifecycle.js";
 
-const SOURCE_EXTENSIONS = ["jpg", "png", "webp"]; // tried in this order for each number
 const SOURCE_PATH = (/** @type {number} */ n, extension = "jpg") => `images/ai-${n}.${extension}`;
-const MAX_SOURCES = 99;
 const MAX_CANVAS_SIZE = 1600;
 
 /** @type {string[] | null} */
 let source_urls = null;
+/** @type {Promise<string[]> | null} */
+let catalog_request = null;
+let start_generation = 0;
+let pending_start = false;
 /** @type {string | null} */
 let current_source_url = null;
 /** @type {HTMLImageElement | null} */
@@ -54,29 +57,22 @@ $G.on("history-update", () => {
 	}
 });
 
-/** Finds images/ai-1.jpg, ai-2.jpg, ... until one is missing. */
+/** One catalog request, with no image probing or gap truncation. */
 export async function find_sources() {
 	if (source_urls) { return source_urls; }
-	const found = [];
-	const loads = (/** @type {string} */ url) => new Promise((resolve) => {
-		const img = new Image();
-		img.onload = () => resolve(true);
-		img.onerror = () => resolve(false);
-		img.src = url;
-	});
-	for (let n = 1; n <= MAX_SOURCES; n++) {
-		let url = null;
-		for (const extension of SOURCE_EXTENSIONS) {
-			if (await loads(SOURCE_PATH(n, extension))) {
-				url = SOURCE_PATH(n, extension);
-				break;
-			}
-		}
-		if (!url) { break; } // the numbers stop at the first one with no picture
-		found.push(url);
+	if (!catalog_request) {
+		catalog_request = fetch("images/ai-manifest.json").then(async response => {
+			if (!response.ok) { throw new Error("AI painting catalog unavailable"); }
+			const catalog = await response.json();
+			if (catalog.version !== 1 || !Array.isArray(catalog.sources)) { throw new Error("Invalid AI painting catalog"); }
+			source_urls = [...new Set(catalog.sources.filter(url => typeof url === "string" && /^images\/ai-\d+\.(jpg|png|webp|jpeg)$/.test(url)))];
+			return source_urls;
+		}).catch(error => {
+			console.warn("Regenerate the AI catalog with npm run generate:ai-manifest",error);
+			return [];
+		}).finally(() => { catalog_request = null; });
 	}
-	source_urls = found;
-	return found;
+	return catalog_request;
 }
 
 /** @param {string} url */
@@ -154,6 +150,7 @@ export function ai_mode_settle() {
 		main_ctx.putImageData(image_data, 0, 0);
 	}
 	show_progress(painted / (width * height));
+	return image_data;
 }
 
 /** @param {number} fraction */
@@ -183,9 +180,16 @@ function show_progress(fraction) {
  * @param {{ different?: boolean }} [options] different: avoid the painting used last time
  */
 export async function start_ai_mode({ different = false } = {}) {
+	const generation = ++start_generation;
+	pending_start = true;
+	const target = capture_parody_target();
+	const valid = () => generation === start_generation && target.is_current();
+	const abandon = () => { if (generation === start_generation) { pending_start = false; } };
 	const urls = await find_sources();
+	if (!valid()) { abandon(); return; }
 	if (urls.length === 0) {
-		show_error_message(`AI Mode couldn't find any paintings to "generate". Add images named ${SOURCE_PATH(1)}, ${SOURCE_PATH(2)}, and so on (JPEG, PNG, or WebP).`);
+		abandon();
+		show_error_message(`AI Mode couldn't find any paintings. Add images named ${SOURCE_PATH(1)}, ${SOURCE_PATH(2)}, and run npm run generate:ai-manifest.`);
 		return;
 	}
 	const choices = different && urls.length > 1 ? urls.filter((url) => url !== current_source_url) : urls;
@@ -194,11 +198,16 @@ export async function start_ai_mode({ different = false } = {}) {
 	try {
 		img = await load_image(url);
 	} catch (error) {
-		show_error_message("AI Mode couldn't load its painting.", error);
+		abandon();
+		if (valid()) { show_error_message("AI Mode couldn't load its painting.", error); }
 		return;
 	}
 
+	if (!valid()) { abandon(); return; }
 	are_you_sure(() => {
+		if (!valid()) { abandon(); return; }
+		abandon();
+		claim_parody_ink("ai", () => stop_ai_mode());
 		starting = true;
 		deselect();
 		cancel();
@@ -245,22 +254,25 @@ export async function start_ai_mode({ different = false } = {}) {
 				message: "AI Mode is on.\n\nUse any tool and our state-of-the-art neural brush will turn your strokes into a masterpiece. No talent required!",
 			});
 		}
-	});
+	}, abandon);
 }
 
 /**
  * @param {boolean} [flatten] fill the still-blank areas with white (when the user turns AI Mode off)
  */
 export function stop_ai_mode(flatten = true) {
+	start_generation++;
+	pending_start = false;
 	if (!is_ai_mode_active()) { return; }
+	release_parody_ink("ai");
 	const document_still_ours = root_history_node === ai_document;
 	ai_document = null;
 	main_canvas.style.background = "";
 	$("body").removeClass("ai-mode");
 	if (colors_before) {
-		selected_colors.foreground = colors_before.foreground;
-		selected_colors.background = colors_before.background;
-		selected_colors.ternary = colors_before.ternary;
+		for (const slot of /** @type {const} */ (["foreground","background","ternary"])) {
+			if (document_still_ours || selected_colors[slot] === ai_ink) { selected_colors[slot] = colors_before[slot]; }
+		}
 		colors_before = null;
 		$G.trigger("option-changed");
 	}
@@ -273,11 +285,15 @@ export function stop_ai_mode(flatten = true) {
 			main_ctx.restore();
 		});
 	}
+	source_image = null;
+	source_canvas = null;
+	source_data = null;
+	ai_ink = null;
 	$status_text.default();
 }
 
 export function toggle_ai_mode() {
-	if (is_ai_mode_active()) {
+	if (is_ai_mode_active() || pending_start) {
 		stop_ai_mode();
 	} else {
 		start_ai_mode();

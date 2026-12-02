@@ -14,6 +14,7 @@ async function setup({ no_paintings = false } = {}) {
 		contentType: "image/svg+xml",
 		body: `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="100"><rect width="60" height="100" fill="#0f0"/></svg>`,
 	}));
+	await page.route("**/images/ai-manifest.json", route => route.fulfill({ json: { version: 1, sources: no_paintings ? [] : ["images/ai-1.jpg"] } }));
 	// Only painting 1 (or none), whatever else is in images/, so the result is predictable
 	await page.route(/\/images\/ai-(\d+)\.(jpg|png|webp)$/, (route, request) => {
 		const [, n, extension] = /ai-(\d+)\.(\w+)$/.exec(new URL(request.url()).pathname);
