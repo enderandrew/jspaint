@@ -41,7 +41,7 @@ for (const file of ["app.manifest.json5", "jspaint-w93.js"]) {
 const index_path = path.join(dist, "index.html");
 let html = fs.readFileSync(index_path, "utf8");
 if (!html.includes('<meta charset="utf-8">')) { throw new Error("index.html: no charset meta to put the marker after"); }
-html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n\t<meta name="jspaint-host" content="windows93">\n\t<meta name="jspaint-multiplayer" content="none">');
+html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n\t<meta name="jspaint-host" content="windows93">\n\t<meta name="jspaint-multiplayer" content="websocket">');
 // The policy itself (not the comments about it above): Windows 93's code may evaluate strings in Paint's frame,
 // and Firebase's servers are gone
 const csp = /(<meta http-equiv="Content-Security-Policy" content=")([^"]*)(")/;
@@ -51,7 +51,7 @@ const without_firebase = (/** @type {string} */ sources) => sources.trim().split
 let policy = match[2];
 if (!/script-src 'self'[^;]*;/.test(policy) || !/connect-src[^;]*;/.test(policy)) { throw new Error("index.html: the policy has no script-src or connect-src"); }
 policy = policy.replace(/script-src 'self'([^;]*);/, (_m, rest) => `script-src 'self' 'unsafe-eval' ${without_firebase(rest)};`);
-policy = policy.replace(/connect-src([^;]*);/, (_m, rest) => `connect-src ${without_firebase(rest)};`);
+policy = policy.replace(/connect-src([^;]*);/, (_m, rest) => `connect-src ${without_firebase(rest)} wss: ws:;`);
 html = html.replace(csp, (_m, before, _old, after) => before + policy + after);
 fs.writeFileSync(index_path, html);
 

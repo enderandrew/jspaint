@@ -149,7 +149,9 @@
     "generate:ai-manifest": "node scripts/generate-ai-manifest.mjs",
     "test:parody": "node --test test/parody.test.mjs",
     "test:host": "node --test test/host-integration.test.mjs",
-    "test:paint93": "npm --prefix server/paint93 test"
+    "test:paint93": "npm --prefix server/paint93 test",
+    "build-pages:paint93": "node scripts/build-pages.mjs --paint93",
+    "build-pages:paint93:optimized": "node scripts/build-pages.mjs --paint93 --optimized"
   },
   "repository": {
     "type": "git",

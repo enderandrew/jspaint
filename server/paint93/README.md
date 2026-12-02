@@ -2,8 +2,7 @@
 
 A single-process authoritative WebSocket service using Node.js 24+, ws and built-in SQLite.
 It is independent of Chess960, Firebase, Discord, and Cloudflare Durable Objects. Bind to
-127.0.0.1 and terminate TLS at the existing Apache HTTPS virtual host. The browser client
-is Phase 7; the Phase 5 build remains multiplayer=none. Do not enable it yet.
+127.0.0.1 and terminate TLS at the existing Apache HTTPS virtual host. The Phase 7 client uses this protocol. Windows 93 builds enable the native transport; standalone self-hosted builds can use --paint93. Deploy both matching versions after testing.
 
 ## Local testing
 

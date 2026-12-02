@@ -16,8 +16,8 @@ export const host_build = document.querySelector('meta[name="jspaint-host"]')?.g
 
 /** Whether Extras › Multi-User is offered (not in a build for another system: no Firebase there). */
 export const multiplayer_transport = document.querySelector('meta[name="jspaint-multiplayer"]')?.getAttribute("content") || (host_build ? "none" : "firebase");
-// Phase 7 will enable the native client. A configuration marker alone must never enable Firebase in the host.
-export const multi_user_available = multiplayer_transport === "firebase" && host_build === "";
+export const native_multiplayer = multiplayer_transport === "websocket";
+export const multi_user_available = native_multiplayer || (multiplayer_transport === "firebase" && host_build === "");
 
 /** Whether Paint registers its offline service worker (not inside a host, whose own service worker serves files). */
 export const offline_worker_available = host_build === "";
@@ -151,6 +151,9 @@ Object.assign(host_window,{jspaint_open,jspaint_join,jspaint_connect_host,jspain
 const launch_params = new URLSearchParams(location.search);
 const open_param = launch_params.get("open");
 const invite_param = launch_params.get("paint");
+if (invite_param) {
+	try { const url = new URL(location.href); url.searchParams.delete("paint"); history.replaceState(history.state, "", url); } catch { /* file protocol */ }
+}
 if (open_param || invite_param) {
 	const start = () => { setTimeout(() => { if (open_param) { void jspaint_open(open_param); } else { void jspaint_join(invite_param); } }, 0); };
 	if (document.readyState === "complete") { start(); } else { window.addEventListener("load", start, { once: true }); }

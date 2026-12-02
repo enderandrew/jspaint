@@ -12,7 +12,8 @@ import { storage_quota_exceeded } from "./manage-storage.js";
 import { showMessageBox } from "./msgbox.js";
 import { capture_layers_sidecar, read_document_backup, save_document_backup, restore_layers_sidecar } from "./layer-storage.js";
 import { begin_loading } from "./loading-veil.js";
-import { multi_user_available } from "./host.js";
+import { multi_user_available, native_multiplayer, register_room_joiner } from "./host.js";
+import { create_paint93_room, show_paint93_join, confirm_paint93_start } from "./paint93-ui.js";
 
 const log = (...args) => {
 	window.console?.log(...args);
@@ -109,7 +110,7 @@ function handle_data_loss(image_data) {
 }
 
 class LocalSession {
-	constructor(session_id) {
+	constructor(session_id, fresh = false) {
 		this.id = session_id;
 		this.ended = false;
 		this.restoring = true;
@@ -181,7 +182,8 @@ class LocalSession {
 				});
 			}, loaded, true, true, is_current);
 		};
-		read_document_backup(session_id).then(backup => {
+		if (fresh) { loaded(); this.save_image_to_storage_soon(); }
+		else read_document_backup(session_id).then(backup => {
 			if (!is_current()) { return; }
 			if (!backup) {
 				loaded();
@@ -1096,7 +1098,14 @@ class RESTSession {
 // Handle the starting, switching, and ending of sessions from the location.hash
 
 let current_session;
+let native_room = null;
+let starting_native = false;
+let fresh_session_id = null;
+const stop_native_room = () => {
+	if (native_room) { const room = native_room; native_room = null; room.stop(); }
+};
 const end_current_session = () => {
+	stop_native_room();
 	if (current_session) {
 		log("Ending current session");
 		current_session.end();
@@ -1136,15 +1145,15 @@ const update_session_from_location_hash = () => {
 			} catch (_error) {
 				// ignore, as this is only for development
 			}
-			if (!local && !multi_user_available) {
-				show_error_message("Multi-user sessions are unavailable in this build.");
+			if (!local && (!multi_user_available || native_multiplayer)) {
+				show_error_message(native_multiplayer ? "Legacy session names are not supported here. Use Extras > Multi-User > Join Paint Room." : "Multi-user sessions are unavailable in this build.");
 				change_url_param("local", generate_session_id(), { replace_history_state: true });
 				return;
 			}
 			if (local) {
 				// (a build for another system has no multi-user sessions: a #session: address is a document kept here)
 				log(`Starting a new LocalSession, ID: ${session_id}`);
-				current_session = new LocalSession(session_id);
+				current_session = new LocalSession(session_id, session_id === fresh_session_id);
 			} else if (online_session_implementation === "RESTSession") {
 				// log(`Starting a new WebSocketSession, ID: ${session_id}`);
 				// current_session = new WebSocketSession(session_id);
@@ -1203,8 +1212,50 @@ $G.on("hashchange popstate change-url-params", (e) => {
 const new_local_session = () => {
 	end_current_session();
 	log("Changing URL to start new session...");
-	change_url_param("local", generate_session_id());
+	const id = generate_session_id();
+	fresh_session_id = id;
+	try { change_url_param("local", id); }
+	finally { fresh_session_id = null; }
 };
+
+async function start_native_room(mode, token) {
+	if (!native_multiplayer || is_discord_embed || starting_native || native_room ||
+		!(current_session instanceof LocalSession) || current_session.restoring) {
+		show_error_message("Finish loading or leave the current session before joining Paint93.");
+		return false;
+	}
+	starting_native = true;
+	const previous = current_session;
+	try {
+		const approved = await confirm_paint93_start(mode);
+		if (!approved || previous !== current_session || native_room) { return false; }
+		new_local_session();
+		const room = create_paint93_room(mode, token, () => {
+			if (native_room === room) { stop_native_room(); }
+		});
+		native_room = room;
+		return await room.start();
+	} catch (error) {
+		stop_native_room();
+		show_error_message("Could not start Paint93 collaboration.", error);
+		return false;
+	} finally { starting_native = false; }
+}
+
+if (native_multiplayer) {
+	register_room_joiner(token => start_native_room("join", token));
+}
+window.paint93_action = action => {
+	if (!native_multiplayer) { return; }
+	if (action === "host" || action === "blank") { void start_native_room(action); }
+	else if (action === "join") { show_paint93_join((mode, token) => start_native_room(mode, token)); }
+	else if (action === "leave") { native_room?.leave(); }
+	else if (action === "invite") { native_room?.invite(); }
+	else if (action === "status") { native_room?.showStatus(); }
+	else if (action === "resync") { native_room?.resync(); }
+};
+window.paint93_room_active = () => Boolean(native_room);
+
 
 // @TODO: Session GUI
 // @TODO: Indicate when the session ID is invalid
@@ -1269,7 +1320,7 @@ function flush_session_backup() {
 
 /** Whether a multi-user session (#session:<name>) is going, rather than a document saved only in this browser. */
 function in_multi_user_session() {
-	return Boolean(current_session) && !(current_session instanceof LocalSession);
+	return Boolean(native_room) || (Boolean(current_session) && !(current_session instanceof LocalSession));
 }
 
 export { flush_session_backup, in_multi_user_session, new_local_session };
