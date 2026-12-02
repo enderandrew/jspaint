@@ -88,3 +88,16 @@ jobs:
 
   production-build:
     uses: ./.github/workflows/production-build.yml
+
+  paint93-server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: server/paint93/package-lock.json
+      - run: npm ci --prefix server/paint93
+      - run: npm run test:paint93

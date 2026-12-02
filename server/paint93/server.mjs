@@ -22,6 +22,8 @@ export function createPaintServer({store,origins,host="127.0.0.1",port=8932,logg
 	const peers=new Map(); // member id -> connection
 	const rooms=new Map(); // room id -> Set<connection>
 	let closing=false;
+	// Global room-creation budget bounds anonymous reconnect-based creation abuse.
+	let createBudget=8, createAt=Date.now();
 	const server=http.createServer((req,res)=>{
 		if (req.method==="GET" && req.url===PATH+"health") {
 			res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"});
@@ -90,7 +92,12 @@ export function createPaintServer({store,origins,host="127.0.0.1",port=8932,logg
 			validate_hello(msg);
 			store.expire(new Set(rooms.keys()));
 			let result;
-			if(msg.action==="create")result=store.create(msg.width,msg.height);
+			if(msg.action==="create"){
+				const now=Date.now();
+				createBudget=Math.min(8,createBudget+Math.max(0,now-createAt)/60000);createAt=now;
+				require_condition(createBudget>=1,"create_rate_limited");
+				result=store.create(msg.width,msg.height);createBudget--;
+			}
 			else if(msg.action==="join")result=store.join(msg.invite,id=>room_peers(id).size<MAX_CONNECTED_MEMBERS);
 			else result=store.resume(msg.resume);
 			attach(peer,result);
@@ -102,7 +109,11 @@ export function createPaintServer({store,origins,host="127.0.0.1",port=8932,logg
 			// SQLite COMMIT completed before any ACK or broadcast.
 			send(peer.socket,{type:"ack",seq:result.seq,revision:result.revision,epoch:result.epoch,duplicate:result.duplicate});
 			if(result.duplicate)return;
-			if(result.replace)snapshot(result.room,[...room_peers(id)].map(p=>p.socket));
+			if(result.replace){
+				for(const member of room_peers(id))member.cursor=null;
+				snapshot(result.room,[...room_peers(id)].map(p=>p.socket));
+				roster(id);
+			}
 			else broadcast(id,{type:"patch",member:peer.member.id,seq:result.seq,revision:result.revision,epoch:result.epoch,
 				tiles:result.tiles.map(tile=>({key:tile.key,rgba:tile.pixels.toString("base64"),revision:result.revision}))});
 		}else if(msg.type==="resync"){
@@ -180,7 +191,9 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
 	if(!Number.isInteger(port)||port<1||port>65535)throw new Error("Invalid PAINT93_PORT");
 	const data=resolve(process.env.PAINT93_DATA||"./data");
 	mkdirSync(data,{recursive:true,mode:0o700});
-	const store=new PaintStore(resolve(data,"paint93.sqlite"));
+	const maxRooms=Number(process.env.PAINT93_MAX_ROOMS||64), ttlDays=Number(process.env.PAINT93_TTL_DAYS||30);
+	if(!Number.isInteger(maxRooms)||maxRooms<1||maxRooms>64||!Number.isInteger(ttlDays)||ttlDays<1||ttlDays>365)throw new Error("Invalid room quota or TTL");
+	const store=new PaintStore(resolve(data,"paint93.sqlite"),{maxRooms,ttlMs:ttlDays*86400000});
 	const app=createPaintServer({store,origins,port});
 	try { await app.start();console.log("Paint93 listening on 127.0.0.1:"+port+PATH); }
 	catch(error){await app.close();throw error;}

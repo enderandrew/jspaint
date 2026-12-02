@@ -110,7 +110,7 @@ export async function optimize_production(dist, { profile = "pages" } = {}) {
 						throw new Error("Import escapes production root: " + args.path);
 					}
 					// The defragment worker imports this DOM-free module directly. Never replace it with a main-thread facade.
-					if (args.kind === "dynamic-import" || path.dirname(file) !== src || file === early_bundle || path.basename(file) === "defragment-sort.js") {
+					if (args.kind === "dynamic-import" || path.dirname(file) !== src || file === early_bundle || ["defragment-sort.js", "paint93-protocol.js", "host-invite.js"].includes(path.basename(file))) {
 						return { path: path_from_bundle(file), external: true };
 					}
 					if (early_facades.has(file)) {

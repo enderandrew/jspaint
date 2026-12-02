@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes, createHash } from "node:crypto";
-import { MAX_ROOM_MEMBERS } from "../../src/paint93-protocol.js";
+import { MAX_ROOM_MEMBERS, valid_dimensions } from "../../src/paint93-protocol.js";
 import { ProtocolError, require_condition, validate_edit } from "./protocol.mjs";
 
 const digest=value=>createHash("sha256").update(value).digest("hex");
@@ -50,10 +50,11 @@ export class PaintStore {
 	touch(id) { this.db.prepare("UPDATE rooms SET touched=? WHERE id=?").run(this.now(),id); }
 	newMember(room,role) {
 		const id=secret("m_",12), resume=secret("r_",32);
-		this.db.prepare("INSERT INTO members(id,room_id,resume_hash,role) VALUES(?,?,?,?)").run(id,room,resume?digest(resume):"",role);
+		this.db.prepare("INSERT INTO members(id,room_id,resume_hash,role) VALUES(?,?,?,?)").run(id,room,digest(resume),role);
 		return {member:this.member(id),resume};
 	}
 	create(width,height) {
+		require_condition(valid_dimensions(width,height),"invalid_dimensions");
 		return this.transaction(()=>{
 			require_condition(this.db.prepare("SELECT COUNT(*) AS n FROM rooms").get().n<this.maxRooms,"room_limit");
 			const id=secret("room_",16), invite=secret("p_",16), now=this.now();
