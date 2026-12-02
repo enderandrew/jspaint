@@ -56,7 +56,7 @@ export function renderApp(app) {
 		try { return frame()?.contentWindow ?? null; } catch { return null; }
 	};
 	const types = formats => formats.map(format=>({
-		description:format.name,accept:{[format.mimeType || format.formatID.split(" ")[0]]:format.extensions.map(ext=>"."+ext)},
+		description:format.name,accept:{[format.mimeType || "application/octet-stream"]:format.extensions.map(ext=>"."+ext)},
 	}));
 	const handle_for = (path,agent) => ({w93Path:path,agent});
 	const bridge = {
@@ -64,7 +64,7 @@ export function renderApp(app) {
 		async pickOpen(formats) {
 			const system=os();
 			const result=await system.filePickerOpen({
-				id:app.command,title:"Open File — Paint",signal:app.signal,multiple:false,types:types(formats),
+				id:app.command,title:"Open File — Paint",signal:app.signal,multiple:false,types:app.decode?.types ?? types(formats),
 			});
 			if (!result?.ok || !result.selection?.[0] || app.signal?.aborted) { return null; }
 			const path=result.selection[0];
@@ -72,7 +72,8 @@ export function renderApp(app) {
 		},
 		async pickSave(format,name) {
 			const base=String(name || "untitled").replace(/\.[^.]+$/,"");
-			return app.getSavePath({suggestedName:base+"."+format.extensions[0],types:types([format])});
+			const result=await os().filePickerSave({id:app.command,title:"Save File — Paint",signal:app.signal,suggestedName:base+"."+format.extensions[0],types:types([format]),excludeAcceptAllOption:true});
+			return result?.ok && !app.signal?.aborted ? result.selection?.[0] : null;
 		},
 		async write(path,blob,handle) {
 			if (app.signal?.aborted || typeof path!=="string" || !path) { return null; }
@@ -124,12 +125,17 @@ export function renderApp(app) {
 		}
 	}
 	let opening=Promise.resolve();
-	app.on("decode",(file_agent,options)=>{
+	app.on("decode",file_agent=>{
+		const name=name_of(file_agent),path=file_agent.path;
+		// Capture before a subsequent host open can destroy the previous FileAgent.
+		const reading=read_blob(file_agent,name).then(blob=>({blob,error:null}),error=>({blob:null,error}));
 		opening=opening.then(async()=>{
-			const name=name_of(file_agent),blob=await read_blob(file_agent,name);
+			const {blob,error}=await reading;
+			if(error)throw error;
 			const win=await paint_window();
 			// An external change should not overwrite unsaved work without Paint's prompt.
-			const opened=await win.jspaint_open(blob,name,file_agent.path?handle_for(file_agent.path,file_agent):undefined);
+			const opened=await win.jspaint_open(blob,name,path?handle_for(path,file_agent):undefined);
+			win.jspaint_report_title?.();
 			if (!opened) { console.info("[Paint] File open canceled or failed"); }
 		}).catch(error=>{if(!app.signal?.aborted)console.error("[Paint] File open failed",error)});
 	});
@@ -146,7 +152,8 @@ export function renderApp(app) {
 		app.signal?.addEventListener("abort",()=>{observer.disconnect();clearInterval(timer)},{once:true});
 		const token=app.config?.join;
 		if(token!==undefined) {
-			if(typeof token!=="string" || !/^p_[0-9a-f]{32}$/.test(token)) {
+			delete app.config.join; // Do not persist bearer invitations in desktop session snapshots.
+			if(typeof token!=="string" || token.length!==34 || !/^p_[0-9a-f]{32}$/.test(token)) {
 				console.warn("[Paint] Invalid invitation");
 			} else {
 				opening=opening.then(async()=>{

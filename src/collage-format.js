@@ -337,9 +337,10 @@ function is_collage_html(html) {
  * @param {object} [options]
  * @param {string} [options.base_url] - where relative asset paths resolve (a site's files); standalone files need data URLs
  * @param {string} [options.site_page] - the page's path on My Site, so Save puts it back there
+ * @param {UserFileHandle} [options.source_file_handle] - writable local or host handle
  * @returns {Promise<boolean>} whether it opened
  */
-async function open_collage_from_file(file, { base_url, site_page } = {}) {
+async function open_collage_from_file(file, { base_url, site_page, source_file_handle } = {}) {
 	let parsed;
 	try {
 		parsed = parse_collage_html(await file.text());
@@ -373,6 +374,7 @@ async function open_collage_from_file(file, { base_url, site_page } = {}) {
 			return;
 		}
 		info.source_blob = file; // so the document takes the .html file's name
+		info.source_file_handle = source_file_handle;
 		open_from_image_info(info, async () => {
 			/** @type {StickerSnapshot[]} */
 			const snapshots = [];

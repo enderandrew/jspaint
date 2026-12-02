@@ -147,7 +147,8 @@
     "production-build:smoke": "node test/production-build.mjs",
     "test:performance": "node --test test/performance.test.mjs",
     "generate:ai-manifest": "node scripts/generate-ai-manifest.mjs",
-    "test:parody": "node --test test/parody.test.mjs"
+    "test:parody": "node --test test/parody.test.mjs",
+    "test:host": "node --test test/host-integration.test.mjs"
   },
   "repository": {
     "type": "git",

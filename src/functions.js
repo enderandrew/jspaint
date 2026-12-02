@@ -1059,7 +1059,7 @@ function open_from_file(file, source_file_handle) {
 		});
 	}
 	if (file.type === HTML_FORMAT_ID || (file instanceof File && /\.html?$/i.test(file.name))) {
-		return open_collage_from_file(file).catch(error => {
+		return open_collage_from_file(file, { source_file_handle }).catch(error => {
 			show_error_message(localize("Paint cannot open this file."), error);
 			return false;
 		});

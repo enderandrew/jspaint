@@ -9,7 +9,7 @@
 // A path (like /c/…) is read from the host's own origin; a File or Blob is opened as it is.
 import { are_you_sure, open_from_file, save_as_prompt, show_error_message } from "./functions.js";
 import { valid_paint_invite } from "./host-invite.js";
-/* global systemHooks, file_name, saved */
+/* global file_name, saved */
 
 /** The system this copy of Paint was built for ("windows93"), or "" for the web app itself. */
 export const host_build = document.querySelector('meta[name="jspaint-host"]')?.getAttribute("content") || "";
@@ -26,6 +26,7 @@ export const offline_worker_available = host_build === "";
  * Opens a picture (or any file Paint opens) from the host.
  * @param {Blob | File | string | URL} input - a File or Blob, or the address of one (a path is on this origin)
  * @param {string} [name] - its file name, for a Blob or an address without one
+ * @param {any} [handle] - optional host-specific writable file handle
  * @returns {Promise<boolean>} whether the file was actually opened (false on failure or cancellation)
  */
 async function jspaint_open(input, name, handle = undefined) {
@@ -75,7 +76,8 @@ export async function jspaint_join(token) {
 		show_error_message("Paint collaboration is not available in this build yet.");
 		return false;
 	}
-	return Boolean(await join_handler(token));
+	try { return Boolean(await join_handler(token)); }
+	catch { show_error_message("Could not join the Paint room."); return false; }
 }
 
 /** Install same-origin host hooks only after app.js has initialized its defaults. */
@@ -119,7 +121,7 @@ export function jspaint_connect_host(bridge) {
 }
 
 export function jspaint_report_title() {
-	if (host_bridge) { host_bridge.title(String(file_name),!saved); }
+	if (host_bridge) { try { host_bridge.title(String(file_name),!saved); } catch { /* A closed host must not interrupt painting. */ } }
 }
 export function jspaint_set_host_visibility(hidden) {
 	const changed = host_hidden !== Boolean(hidden);
@@ -142,7 +144,7 @@ export async function jspaint_before_close() {
 	});
 }
 
-Object.assign(host_window,{jspaint_open,jspaint_join,jspaint_connect_host,jspaint_set_host_visibility,jspaint_flush,jspaint_before_close});
+Object.assign(host_window,{jspaint_open,jspaint_join,jspaint_connect_host,jspaint_report_title,jspaint_set_host_visibility,jspaint_flush,jspaint_before_close});
 
 
 // ?open=<path or address>: opened once Paint has started
