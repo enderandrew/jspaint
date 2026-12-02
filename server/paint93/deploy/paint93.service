@@ -1,0 +1,31 @@
+[Unit]
+Description=Paint93 collaborative drawing WebSocket service
+After=network.target
+
+[Service]
+Type=simple
+User=paint93
+Group=paint93
+WorkingDirectory=/opt/jspaint/server/paint93
+Environment=PAINT93_PORT=8932
+Environment=PAINT93_ORIGINS=https://enderandrew.com
+Environment=PAINT93_DATA=/var/lib/paint93
+EnvironmentFile=-/etc/paint93.env
+ExecStart=/usr/bin/node /opt/jspaint/server/paint93/server.mjs
+StateDirectory=paint93
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/paint93
+MemoryMax=768M
+TasksMax=64
+LimitNOFILE=1024
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target
