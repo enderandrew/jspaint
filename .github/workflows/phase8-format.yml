@@ -1,0 +1,34 @@
+name: Phase 8 formatting patch
+on:
+  push:
+    branches:
+      - phase1-reliability
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - name: Generate layout-only patch
+        run: |
+          npm run format || true
+          git diff --binary > phase8-format.patch
+          git diff --stat
+      - name: Check formatted tree
+        run: npm run lint
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: phase8-format-patch
+          path: phase8-format.patch
+          if-no-files-found: error
