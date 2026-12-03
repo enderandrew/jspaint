@@ -214,9 +214,13 @@ export class Paint93Client {
 			this.initializing = false;
 			seq = this.welcome.last_seq;
 		} else if (initial) {
-			if (this.initializing) { merged = local; }
-			else if (same_pixels(local, this.initial)) { merged = remote; }
-			else { throw new Error("The local document changed while joining. Save or resync."); }
+			if (this.initializing) {
+				merged = local;
+			} else if (same_pixels(local, this.initial)) {
+				merged = remote;
+			} else {
+				throw new Error("The local document changed while joining. Save or resync.");
+			}
 			seq = this.welcome.last_seq;
 		} else {
 			let comparison = this.base;

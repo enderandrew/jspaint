@@ -195,9 +195,18 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
 	if(!Number.isInteger(maxRooms)||maxRooms<1||maxRooms>64||!Number.isInteger(ttlDays)||ttlDays<1||ttlDays>365)throw new Error("Invalid room quota or TTL");
 	const store=new PaintStore(resolve(data,"paint93.sqlite"),{maxRooms,ttlMs:ttlDays*86400000});
 	const app=createPaintServer({store,origins,port});
-	try { await app.start();console.log("Paint93 listening on 127.0.0.1:"+port+PATH); }
-	catch(error){await app.close();throw error;}
+	try {
+		await app.start();
+		console.log("Paint93 listening on 127.0.0.1:"+port+PATH);
+	} catch(error){
+		await app.close();
+		throw error;
+	}
 	let stopping=false;
-	const stop=async()=>{if(stopping)return;stopping=true;try{await app.close();}catch{process.exitCode=1;}};
+	const stop=async()=>{
+		if(stopping)return;
+		stopping=true;
+		try{await app.close();}catch{process.exitCode=1;}
+	};
 	process.once("SIGINT",stop);process.once("SIGTERM",stop);
 }

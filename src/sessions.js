@@ -1254,12 +1254,24 @@ if (native_multiplayer) {
 }
 window.paint93_action = action => {
 	if (!native_multiplayer) { return; }
-	if (action === "host" || action === "blank") { void start_native_room(action); }
-	else if (action === "join") { show_paint93_join((mode, token) => start_native_room(mode, token)); }
-	else if (action === "leave") { native_room?.leave(); }
-	else if (action === "invite") { native_room?.invite(); }
-	else if (action === "status") { native_room?.showStatus(); }
-	else if (action === "resync") { native_room?.resync(); }
+	if (action === "host" || action === "blank") {
+		void start_native_room(action);
+	}
+	else if (action === "join") {
+		show_paint93_join((mode, token) => start_native_room(mode, token));
+	}
+	else if (action === "leave") {
+		native_room?.leave();
+	}
+	else if (action === "invite") {
+		native_room?.invite();
+	}
+	else if (action === "status") {
+		native_room?.showStatus();
+	}
+	else if (action === "resync") {
+		native_room?.resync();
+	}
 };
 window.paint93_room_active = () => Boolean(native_room);
 

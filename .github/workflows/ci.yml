@@ -109,3 +109,20 @@ jobs:
           cache-dependency-path: server/paint93/package-lock.json
       - run: npm ci --prefix server/paint93
       - run: npm run test:paint93
+
+  paint93-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix server/paint93
+      - run: npm run setup:bundler
+      - run: npx playwright install --with-deps chromium
+      - run: node test/paint93-browser.mjs

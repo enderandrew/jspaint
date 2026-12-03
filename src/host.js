@@ -97,8 +97,12 @@ export function jspaint_connect_host(bridge) {
 		// Preserve the exact format choice (BMP bit depth etc.) in Paint, then
 		// use the host's virtual filesystem picker for the destination.
 		let choice;
-		try { choice = await save_as_prompt({...options,promptForName:false}); }
-		catch (error) { if (error?.name === "AbortError") { return; } throw error; }
+		try {
+			choice = await save_as_prompt({...options,promptForName:false});
+		} catch (error) {
+			if (error?.name === "AbortError") { return; }
+			throw error;
+		}
 		const format = options.formats.find(item=>item.formatID===choice.newFileFormatID);
 		if (!format) { return; }
 		const path = await bridge.pickSave(format,options.defaultFileName);
@@ -153,10 +157,19 @@ const launch_params = new URLSearchParams(location.search);
 const open_param = launch_params.get("open");
 const invite_param = launch_params.get("paint");
 if (invite_param) {
-	try { const url = new URL(location.href); url.searchParams.delete("paint"); history.replaceState(history.state, "", url); } catch { /* file protocol */ }
+	try {
+		const url = new URL(location.href);
+		url.searchParams.delete("paint");
+		history.replaceState(history.state, "", url);
+	} catch { /* file protocol */ }
 }
 if (open_param || invite_param) {
-	const start = () => { setTimeout(() => { if (open_param) { void jspaint_open(open_param); } else { void jspaint_join(invite_param); } }, 0); };
+	const start = () => {
+		setTimeout(() => {
+			if (open_param) { void jspaint_open(open_param); }
+			else { void jspaint_join(invite_param); }
+		}, 0);
+	};
 	if (document.readyState === "complete") { start(); } else { window.addEventListener("load", start, { once: true }); }
 }
 
