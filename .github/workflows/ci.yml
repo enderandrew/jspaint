@@ -4,12 +4,17 @@ name: CI
 # (deploying stays by hand too: deploy-pages.yml, release-desktop-app.yml, and `npm run deploy` in worker/).
 # Tests that need the Workers running, or the network, skip themselves here (test/site-builder/README.md).
 #
-# Runs only when started by hand: Actions > CI > Run workflow (it checks the branch you pick there, master by
-# default). Uploading files doesn't start it.
+# Runs on reliability-branch pushes, pull requests to master, or manual dispatch.
 # If a UI test fails, the run's summary page names it, and the "test-output" artifact has the full output.
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - phase1-reliability
+  pull_request:
+    branches:
+      - master
 
 permissions:
   contents: read
@@ -44,11 +49,14 @@ jobs:
 
       - name: Lint
         run: npm run lint
+        continue-on-error: false
 
       - name: Install the test browser
+        if: success() || failure()
         run: npx playwright install --with-deps chromium
 
       - name: UI tests
+        if: success() || failure()
         run: npm test 2>&1 | tee test-output.txt; exit ${PIPESTATUS[0]}
         shell: bash
 

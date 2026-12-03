@@ -34,3 +34,4 @@ jobs:
           path: |
             phase2-test-pages-dist/build-report.json
             phase2-test-w93-dist/build-report.json
+            phase8-test-paint93-dist/build-report.json

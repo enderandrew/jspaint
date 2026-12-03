@@ -1,5 +1,5 @@
 // The Windows 93 build (scripts/build-w93.mjs, src/host.js), in a stand-in host page: the host can evaluate code in
-// Paint's frame (Windows 93's app framework does, and the policy used to block it with an EvalError), there's no
+// Paint's frame (Windows 93's app framework does, and the policy used to block it with an EvalError), there's native
 // Extras › Multi-User and no Firebase, no service worker, and the host opens a picture in Paint with ?open=<path>
 // or iframe.contentWindow.jspaint_open(blob). And Windows 93's own way: the manifest's module (w93/jspaint-w93.js)
 // hears the app's "decode" event (a double-clicked file) and passes the file into Paint's frame.
@@ -49,8 +49,9 @@ const evaluated = await page.evaluate(() => {
 assert.deepEqual(evaluated, [2, 4]);
 assert.deepEqual(csp_violations, [], "no policy violations");
 
-// No Multi-User, no service worker, and a #session: address is just a document kept here
-assert.equal(await frame.evaluate(() => Boolean(document.querySelector('[aria-label="Multi-User"]'))), false, "no Extras › Multi-User");
+// Native Multi-User replaces Firebase; the embedded build has no service worker.
+assert.equal(await frame.evaluate(() => document.querySelector('meta[name="jspaint-multiplayer"]')?.content), "websocket");
+assert.equal(await frame.evaluate(() => typeof window.paint93_action), "function", "native collaboration action installed");
 assert.equal(await frame.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length), 0);
 
 // jspaint_open with a Blob made by the host page (as Windows 93 does with a file from its file system; it's from

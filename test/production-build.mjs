@@ -7,15 +7,16 @@ import { assert, open_paint, BASE_URL } from "./site-builder/helpers.mjs";
 const profiles = [
 	{ name: "pages", script: "scripts/build-pages.mjs", dir: "phase2-test-pages-dist" },
 	{ name: "windows93", script: "scripts/build-w93.mjs", dir: "phase2-test-w93-dist" },
+	{ name: "paint93", script: "scripts/build-pages.mjs", dir: "phase8-test-paint93-dist", args: ["--paint93"] },
 ];
 for (const profile of profiles) {
-	execFileSync(process.execPath, [profile.script, profile.dir, "--optimized"], { stdio: "inherit" });
+	execFileSync(process.execPath, [profile.script, profile.dir, "--optimized", ...(profile.args || [])], { stdio: "inherit" });
 	const report = JSON.parse(fs.readFileSync(profile.dir + "/build-report.json", "utf8"));
 	assert.equal(report.module_script_tags_after, 2);
 	assert.ok(report.startup_module_files_before > 2);
 }
 
-async function exercise(url, expected_host) {
+async function exercise(url, expected_host, expected_transport = expected_host === "windows93" ? "websocket" : "firebase") {
 	const { page, close } = await open_paint({ url });
 	try {
 		await page.waitForFunction(() => !document.body.classList.contains("page-loading"));
@@ -29,7 +30,7 @@ async function exercise(url, expected_host) {
 			modules: document.querySelectorAll('script[type="module"]').length,
 		}));
 		assert.equal(initial.host, expected_host);
-		assert.equal(initial.transport, expected_host==="windows93"?"websocket":"firebase");
+		assert.equal(initial.transport, expected_transport);
 		const result = await page.evaluate(async () => {
 			const functions = await import("./src/functions.js");
 			const same_module = functions.get_tool_by_id === window.get_tool_by_id;
@@ -62,10 +63,13 @@ async function exercise(url, expected_host) {
 const baseline = await exercise(BASE_URL, "");
 const results = { baseline };
 for (const profile of profiles) {
-	const result = await exercise(new URL(profile.dir + "/", BASE_URL).href, profile.name === "windows93" ? "windows93" : "");
+	const result = await exercise(new URL(profile.dir + "/", BASE_URL).href, profile.name === "windows93" ? "windows93" : "", profile.name === "pages" ? "firebase" : "websocket");
 	assert.equal(result.modules, 2);
 	assert.ok(result.requests < baseline.requests, "optimized build should request fewer JS resources");
 	results[profile.name] = result;
+	if (profile.name === "paint93") {
+		assert.equal(fs.existsSync(profile.dir + "/lib/firebase"), false);
+	}
 	if (profile.name === "windows93") {
 		assert.equal(fs.existsSync(profile.dir + "/sw.js"), false);
 		assert.equal(fs.existsSync(profile.dir + "/lib/firebase"), false);
