@@ -6,7 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-No changes here yet.
+### EnderAndrew fork — Windows 93 integration
+
+- Improved local backup reliability, image save error handling and layer storage.
+- Added optional optimized production builds for the standard web app, standalone Paint93 and Windows 93.
+- Reduced canvas allocation and image history overhead; improved tile synchronization.
+- Expanded parody features and their cleanup when changing documents.
+- Added Windows 93 file picker integration, invitation links and application lifecycle hooks.
+- Added Paint93, a native WebSocket drawing service with SQLite room persistence, participant resume credentials, presence and conflict protection.
+- Added browser tests for two-way drawing, reconnect after daemon restart, disjoint offline edits, conflicting edits, explicit recovery and retaining a drawing when leaving.
+- Validated the full lint suite, server tests, browser suite and optimized production builds in GitHub Actions. External service tests may skip when their services are not configured.
+
+See [Paint93 deployment](server/paint93/README.md) and [release notes](docs/paint93-release.md).
 
 ## [1.1.0] - 2026-04-10
 
