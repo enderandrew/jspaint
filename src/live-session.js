@@ -771,7 +771,7 @@ async function send_region(x, y, width, height, reset, label, part = false) {
 	let blob;
 	try {
 		lease.ctx.putImageData(image_data, 0, 0);
-		blob = await new Promise(resolve => lease.canvas.toBlob(resolve, "image/png"));
+		blob = await new Promise((resolve) => lease.canvas.toBlob(resolve, "image/png"));
 	} finally { lease.release(); }
 	if (!blob) { return; }
 	const png = await new Promise((resolve, reject) => {

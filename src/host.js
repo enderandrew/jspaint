@@ -77,8 +77,7 @@ export async function jspaint_join(token) {
 		show_error_message("Paint collaboration is not available in this build yet.");
 		return false;
 	}
-	try { return Boolean(await join_handler(token)); }
-	catch { show_error_message("Could not join the Paint room."); return false; }
+	try { return Boolean(await join_handler(token)); } catch { show_error_message("Could not join the Paint room."); return false; }
 }
 
 /** Install same-origin host hooks only after app.js has initialized its defaults. */
@@ -87,25 +86,25 @@ export function jspaint_connect_host(bridge) {
 	host_bridge = bridge;
 	const hooks = host_window.systemHooks;
 	const defaults = host_window.systemHookDefaults;
-	hooks.showOpenFileDialog = async ({formats}) => {
+	hooks.showOpenFileDialog = async ({ formats }) => {
 		const result = await bridge.pickOpen(formats);
-		if (!result) { return {file:null,fileHandle:null}; }
-		const file = new File([await result.blob.arrayBuffer()],result.name,{type:result.blob.type});
-		return {file,fileHandle:result.handle};
+		if (!result) { return { file: null, fileHandle: null }; }
+		const file = new File([await result.blob.arrayBuffer()], result.name, { type: result.blob.type });
+		return { file, fileHandle: result.handle };
 	};
-	hooks.showSaveFileDialog = async options => {
+	hooks.showSaveFileDialog = async (options) => {
 		// Preserve the exact format choice (BMP bit depth etc.) in Paint, then
 		// use the host's virtual filesystem picker for the destination.
 		let choice;
 		try {
-			choice = await save_as_prompt({...options,promptForName:false});
+			choice = await save_as_prompt({ ...options, promptForName: false });
 		} catch (error) {
 			if (error?.name === "AbortError") { return; }
 			throw error;
 		}
-		const format = options.formats.find(item=>item.formatID===choice.newFileFormatID);
+		const format = options.formats.find((item) => item.formatID === choice.newFileFormatID);
 		if (!format) { return; }
-		const path = await bridge.pickSave(format,options.defaultFileName);
+		const path = await bridge.pickSave(format, options.defaultFileName);
 		if (!path) { return; }
 		const extension = path.split(".").pop()?.toLowerCase();
 		if (!format.extensions.includes(extension)) {
@@ -113,20 +112,20 @@ export function jspaint_connect_host(bridge) {
 			return;
 		}
 		const blob = await options.getBlob(format.formatID);
-		const handle = await bridge.write(path,blob);
+		const handle = await bridge.write(path, blob);
 		if (!handle) { return; }
-		options.savedCallbackUnreliable?.({newFileName:path.split("/").pop(),newFileFormatID:format.formatID,newFileHandle:handle,newBlob:blob});
+		options.savedCallbackUnreliable?.({ newFileName: path.split("/").pop(), newFileFormatID: format.formatID, newFileHandle: handle, newBlob: blob });
 	};
-	hooks.writeBlobToHandle = async (handle,blob) => handle?.w93Path ?
-		Boolean(await bridge.write(handle.w93Path,blob,handle)) : defaults.writeBlobToHandle(handle,blob);
-	hooks.readBlobFromHandle = async handle => handle?.w93Path ?
+	hooks.writeBlobToHandle = async (handle, blob) => handle?.w93Path ?
+		Boolean(await bridge.write(handle.w93Path, blob, handle)) : defaults.writeBlobToHandle(handle, blob);
+	hooks.readBlobFromHandle = async (handle) => handle?.w93Path ?
 		await bridge.read(handle.w93Path) : await defaults.readBlobFromHandle(handle);
 	jspaint_report_title();
 	return true;
 }
 
 export function jspaint_report_title() {
-	if (host_bridge) { try { host_bridge.title(String(file_name),!saved); } catch { /* A closed host must not interrupt painting. */ } }
+	if (host_bridge) { try { host_bridge.title(String(file_name), !saved); } catch { /* A closed host must not interrupt painting. */ } }
 }
 export function jspaint_set_host_visibility(hidden) {
 	const changed = host_hidden !== Boolean(hidden);
@@ -139,17 +138,17 @@ export async function jspaint_flush() {
 	await flush_session_backup();
 }
 export function jspaint_before_close() {
-	return new Promise(resolve => {
+	return new Promise((resolve) => {
 		are_you_sure(() => {
-			jspaint_flush().then(()=>resolve(true),error=>{
-				show_error_message("Could not flush Paint's backup.",error);
+			jspaint_flush().then(() => resolve(true), (error) => {
+				show_error_message("Could not flush Paint's backup.", error);
 				resolve(false);
 			});
-		},()=>resolve(false));
+		}, () => resolve(false));
 	});
 }
 
-Object.assign(host_window,{jspaint_open,jspaint_join,jspaint_connect_host,jspaint_report_title,jspaint_set_host_visibility,jspaint_flush,jspaint_before_close});
+Object.assign(host_window, { jspaint_open, jspaint_join, jspaint_connect_host, jspaint_report_title, jspaint_set_host_visibility, jspaint_flush, jspaint_before_close });
 
 
 // ?open=<path or address>: opened once Paint has started
@@ -166,8 +165,7 @@ if (invite_param) {
 if (open_param || invite_param) {
 	const start = () => {
 		setTimeout(() => {
-			if (open_param) { void jspaint_open(open_param); }
-			else { void jspaint_join(invite_param); }
+			if (open_param) { void jspaint_open(open_param); } else { void jspaint_join(invite_param); }
 		}, 0);
 	};
 	if (document.readyState === "complete") { start(); } else { window.addEventListener("load", start, { once: true }); }

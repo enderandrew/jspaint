@@ -9,6 +9,6 @@ export function valid_paint_invite(token) {
 export function paint_invite_link(token, origin, embedded, pathname = "/") {
 	if (!valid_paint_invite(token)) { throw new Error("Invalid Paint invitation"); }
 	const url = new URL(embedded ? "/" : pathname, origin);
-	url.searchParams.set("paint",token);
+	url.searchParams.set("paint", token);
 	return url.href;
 }

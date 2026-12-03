@@ -2127,19 +2127,21 @@ const menus = {
 // Native rooms do not use Firebase session names.
 if (native_multiplayer && !is_discord_embed) {
 	const active = () => Boolean(window.paint93_room_active?.());
-	const action = name => () => window.paint93_action?.(name);
+	const action = (name) => () => window.paint93_action?.(name);
 	for (const menu of Object.values(menus)) {
-		const index = menu.findIndex(item => typeof item === "object" && "label" in item && item.label === localize("&Multi-User"));
+		const index = menu.findIndex((item) => typeof item === "object" && "label" in item && item.label === localize("&Multi-User"));
 		if (index === -1) { continue; }
 		menu[index] = {
-			emoji_icon: "👥", label: localize("&Multi-User"), submenu: [
-				{label:"&Host Paint Room...",action:action("host"),enabled:()=>!active()&&can_start_multi_user(),description:"Share the current bitmap using your own Paint93 server."},
-				{label:"New &Blank Room...",action:action("blank"),enabled:()=>!active()&&can_start_multi_user(),description:"Start a blank collaborative painting."},
-				{label:"&Join or Resume Room...",action:action("join"),enabled:()=>!active()&&can_start_multi_user(),description:"Join using an invitation or private resume code."},
-				{label:"Show &Invitation...",action:action("invite"),enabled:active,description:"Copy the shareable room link."},
-				{label:"Room &Status...",action:action("status"),enabled:active,description:"View connection state and participant count."},
-				{label:"&Resync from Server...",action:action("resync"),enabled:active,description:"Explicitly discard unsynchronized changes and reload the room."},
-				{label:"&Leave Room",action:action("leave"),enabled:active,description:"Disconnect and keep the local drawing."},
+			emoji_icon: "👥",
+			label: localize("&Multi-User"),
+			submenu: [
+				{ label: "&Host Paint Room...", action: action("host"), enabled: () => !active() && can_start_multi_user(), description: "Share the current bitmap using your own Paint93 server." },
+				{ label: "New &Blank Room...", action: action("blank"), enabled: () => !active() && can_start_multi_user(), description: "Start a blank collaborative painting." },
+				{ label: "&Join or Resume Room...", action: action("join"), enabled: () => !active() && can_start_multi_user(), description: "Join using an invitation or private resume code." },
+				{ label: "Show &Invitation...", action: action("invite"), enabled: active, description: "Copy the shareable room link." },
+				{ label: "Room &Status...", action: action("status"), enabled: active, description: "View connection state and participant count." },
+				{ label: "&Resync from Server...", action: action("resync"), enabled: active, description: "Explicitly discard unsynchronized changes and reload the room." },
+				{ label: "&Leave Room", action: action("leave"), enabled: active, description: "Disconnect and keep the local drawing." },
 			],
 		};
 	}

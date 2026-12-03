@@ -142,8 +142,7 @@ async function save_layers_sidecar(session_id, callback = (_error = undefined) =
 	const key = sidecar_key(session_id);
 	const snapshot = capture_layers_sidecar();
 	if (!snapshot) {
-		try { await remove_layers_sidecar(session_id, true); callback(); }
-		catch (error) { callback(error); }
+		try { await remove_layers_sidecar(session_id, true); callback(); } catch (error) { callback(error); }
 		return;
 	}
 	const { stickers: sticker_records, text_layers, blocks, site_page, page_properties } = snapshot;
@@ -178,8 +177,7 @@ async function restore_layers_sidecar(session_id, is_current = () => true, captu
 	/** @type {{ stickers?: any[], text_layers?: TextLayerSnapshot[], blocks?: BlockSnapshot[], site_page?: { site: string, page: string, guest?: { site: string, key: string } | null, fresh?: boolean, copy_of?: string } | null, page_properties?: Partial<import("./page-properties.js").PageProperties> } | null} */
 	let data = captured_data;
 	if (captured_data === undefined) {
-		try { data = await with_store("readonly", (store) => store.get(key)); }
-		catch (_error) { /* no IndexedDB */ }
+		try { data = await with_store("readonly", (store) => store.get(key)); } catch (_error) { /* no IndexedDB */ }
 	}
 	if (captured_data === undefined && !data) {
 		try {
@@ -302,8 +300,7 @@ function write_pair(db, session_id, blob, fingerprint, layers, saved) {
 				if (!(picture.result?.blob instanceof Blob) || picture.result.fingerprint !== fingerprint) {
 					store.put({ version: 1, saved, fingerprint, blob }, backup_key(session_id));
 				}
-				if (layers) { store.put({ ...layers, saved }, sidecar_key(session_id)); }
-				else { store.delete(sidecar_key(session_id)); }
+				if (layers) { store.put({ ...layers, saved }, sidecar_key(session_id)); } else { store.delete(sidecar_key(session_id)); }
 			} catch (error) {
 				tx.abort();
 				reject(error);
@@ -316,20 +313,20 @@ function write_pair(db, session_id, blob, fingerprint, layers, saved) {
 function save_document_backup(session_id, bitmap, fingerprint, layers) {
 	const saved = Date.now();
 	// An encoding can finish (or reject) before earlier writes complete.
-	const ready = Promise.resolve(bitmap).then(blob => ({ blob, error: null }), error => ({ blob: null, error }));
+	const ready = Promise.resolve(bitmap).then((blob) => ({ blob, error: null }), (error) => ({ blob: null, error }));
 	return backup_queue.run(session_id, async () => {
 		const { blob, error } = await ready;
 		if (error) { throw error; }
 		if (!(blob instanceof Blob)) { throw new Error("Could not encode backup bitmap"); }
 		let db;
-		try { db = await open_db(); }
-		catch {
+		try { db = await open_db(); } catch {
 			// Only fall back if the DB cannot be opened. A failed transaction must
 			// leave the previous committed document intact, not create two histories.
-			const data = layers ? { ...layers, stickers: await Promise.all(layers.stickers.map(async sticker => {
-				const { blob: source, ...rest } = sticker;
-				return { ...rest, data_url: await blob_to_data_url(source) };
-			})) } : null;
+			const data = layers ? { ...layers,
+				stickers: await Promise.all(layers.stickers.map(async (sticker) => {
+					const { blob: source, ...rest } = sticker;
+					return { ...rest, data_url: await blob_to_data_url(source) };
+				})) } : null;
 			const uri = await blob_to_data_url(blob);
 			localStorage.setItem(backup_key(session_id), JSON.stringify({ document_backup: 1, saved, fingerprint, uri, layers: data }));
 			try { localStorage.removeItem(sidecar_key(session_id)); } catch { /* superseded */ }
@@ -346,13 +343,11 @@ function read_document_backup(session_id) {
 		let pair;
 		let db_error;
 		let db;
-		try { db = await open_db(); }
-		catch (error) { db_error = error; }
+		try { db = await open_db(); } catch (error) { db_error = error; }
 		// A failed read of an opened database is not evidence that it is empty.
 		if (db) { pair = await read_pair(db, session_id); }
 		let legacy;
-		try { legacy = local_record(backup_key(session_id)); }
-		catch (error) { if (!pair) { throw db_error || error; } }
+		try { legacy = local_record(backup_key(session_id)); } catch (error) { if (!pair) { throw db_error || error; } }
 		if (legacy?.document_backup === 1 && typeof legacy.uri === "string" &&
 			(!pair?.picture || legacy.saved >= Math.max(pair.picture.saved || 0, pair.layers?.saved || 0))) {
 			return { uri: legacy.uri, layers: legacy.layers || null, migrate: true };
@@ -378,8 +373,7 @@ function read_document_backup(session_id) {
 function remove_document_backup(session_id) {
 	return backup_queue.run(session_id, async () => {
 		let db;
-		try { db = await open_db(); }
-		catch {
+		try { db = await open_db(); } catch {
 			localStorage.removeItem(backup_key(session_id));
 			localStorage.removeItem(sidecar_key(session_id));
 			return;

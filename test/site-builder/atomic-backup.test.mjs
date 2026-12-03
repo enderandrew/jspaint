@@ -5,8 +5,8 @@ try {
 		const { save_document_backup, read_document_backup, remove_document_backup } = await import("./src/layer-storage.js");
 		const id = "atomic-backup-regression";
 		let release;
-		const gate = new Promise(resolve => { release = resolve; });
-		const layers = value => ({ version: 4, stickers: [], text_layers: [], blocks: [], page_properties: { value }, site_page: null });
+		const gate = new Promise((resolve) => { release = resolve; });
+		const layers = (value) => ({ version: 4, stickers: [], text_layers: [], blocks: [], page_properties: { value }, site_page: null });
 		const first = save_document_backup(id, gate, "one", layers("one"));
 		const second = save_document_backup(id, Promise.resolve(new Blob(["second"])), "two", layers("two"));
 		release(new Blob(["first"]));
@@ -20,13 +20,14 @@ try {
 			return request;
 		};
 		let aborted = false;
-		try { await save_document_backup(id, new Blob(["third"]), "three", layers("three")); }
-		catch { aborted = true; }
-		finally { IDBObjectStore.prototype.put = put; }
+		try { await save_document_backup(id, new Blob(["third"]), "three", layers("three")); } catch { aborted = true; } finally { IDBObjectStore.prototype.put = put; }
 		const retained = await read_document_backup(id);
 		await remove_document_backup(id);
-		return { bitmap: await pair.blob.text(), layer: pair.layers.page_properties.value, aborted,
-			retained: await retained.blob.text(), retainedLayer: retained.layers.page_properties.value,
+		return { bitmap: await pair.blob.text(),
+			layer: pair.layers.page_properties.value,
+			aborted,
+			retained: await retained.blob.text(),
+			retainedLayer: retained.layers.page_properties.value,
 			deleted: (await read_document_backup(id)) === null };
 	});
 	assert.deepEqual(result, { bitmap: "second", layer: "two", aborted: true, retained: "second", retainedLayer: "two", deleted: true });

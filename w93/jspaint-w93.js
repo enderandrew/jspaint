@@ -13,8 +13,17 @@
 const mime_type_for = (name) => {
 	const ext = (/\.([a-z0-9]+)$/i.exec(name)?.[1] ?? "").toLowerCase();
 	return {
-		png: "image/png", webp: "image/webp", gif: "image/gif", tif: "image/tiff", tiff: "image/tiff",
-		jpg: "image/jpeg", jpeg: "image/jpeg", jpe: "image/jpeg", jfif: "image/jpeg", bmp: "image/bmp", dib: "image/bmp",
+		png: "image/png",
+		webp: "image/webp",
+		gif: "image/gif",
+		tif: "image/tiff",
+		tiff: "image/tiff",
+		jpg: "image/jpeg",
+		jpeg: "image/jpeg",
+		jpe: "image/jpeg",
+		jfif: "image/jpeg",
+		bmp: "image/bmp",
+		dib: "image/bmp",
 	}[ext] ?? "";
 };
 
@@ -55,124 +64,123 @@ export function renderApp(app) {
 	const current_window = () => {
 		try { return frame()?.contentWindow ?? null; } catch { return null; }
 	};
-	const types = formats => formats.map(format=>({
-		description:format.name,accept:{[format.mimeType || "application/octet-stream"]:format.extensions.map(ext=>"."+ext)},
+	const types = (formats) => formats.map((format) => ({
+		description: format.name, accept: { [format.mimeType || "application/octet-stream"]: format.extensions.map((ext) => "." + ext) },
 	}));
-	const handle_for = (path,agent) => ({w93Path:path,agent});
+	const handle_for = (path, agent) => ({ w93Path: path, agent });
 	const bridge = {
-		version:1,
+		version: 1,
 		async pickOpen(formats) {
-			const system=os();
-			const result=await system.filePickerOpen({
-				id:app.command,title:"Open File — Paint",signal:app.signal,multiple:false,types:app.decode?.types ?? types(formats),
+			const system = os();
+			const result = await system.filePickerOpen({
+				id: app.command, title: "Open File — Paint", signal: app.signal, multiple: false, types: app.decode?.types ?? types(formats),
 			});
 			if (!result?.ok || !result.selection?.[0] || app.signal?.aborted) { return null; }
-			const path=result.selection[0];
-			return {blob:await system.fs.open(path),name:path.split("/").pop(),handle:handle_for(path,null)};
+			const path = result.selection[0];
+			return { blob: await system.fs.open(path), name: path.split("/").pop(), handle: handle_for(path, null) };
 		},
-		async pickSave(format,name) {
-			const base=String(name || "untitled").replace(/\.[^.]+$/,"");
-			const result=await os().filePickerSave({id:app.command,title:"Save File — Paint",signal:app.signal,suggestedName:base+"."+format.extensions[0],types:types([format]),excludeAcceptAllOption:true});
+		async pickSave(format, name) {
+			const base = String(name || "untitled").replace(/\.[^.]+$/, "");
+			const result = await os().filePickerSave({ id: app.command, title: "Save File — Paint", signal: app.signal, suggestedName: base + "." + format.extensions[0], types: types([format]), excludeAcceptAllOption: true });
 			return result?.ok && !app.signal?.aborted ? result.selection?.[0] : null;
 		},
-		async write(path,blob,handle) {
-			if (app.signal?.aborted || typeof path!=="string" || !path) { return null; }
+		async write(path, blob, handle) {
+			if (app.signal?.aborted || typeof path !== "string" || !path) { return null; }
 			// FileAgent.setData suppresses its own external-change watcher.
-			const agent=handle?.agent?.path===path ? handle.agent : app.file?.path===path ? app.file : null;
+			const agent = handle?.agent?.path === path ? handle.agent : app.file?.path === path ? app.file : null;
 			if (agent) {
-				if (await agent.setData(blob)!==true) { return null; }
-			} else { await os().fs.write(path,blob); }
-			return handle_for(path,agent);
+				if (await agent.setData(blob) !== true) { return null; }
+			} else { await os().fs.write(path, blob); }
+			return handle_for(path, agent);
 		},
-		read:path=>os().fs.open(path),
-		title(name,dirty) { app.setTitle(name+(dirty?" *":"")); },
+		read: (path) => os().fs.open(path),
+		title(name, dirty) { app.setTitle(name + (dirty ? " *" : "")); },
 	};
-	let attached=null;
+	let attached = null;
 	let last_hidden;
 	function attach(win) {
-		if (!win || typeof win.jspaint_connect_host!=="function") { return false; }
-		if (attached!==win.document) {
+		if (!win || typeof win.jspaint_connect_host !== "function") { return false; }
+		if (attached !== win.document) {
 			if (!win.jspaint_connect_host(bridge)) { return false; }
-			attached=win.document;
-			last_hidden=undefined;
+			attached = win.document;
+			last_hidden = undefined;
 		}
 		visibility();
 		return true;
 	}
 	function visibility() {
-		const win=current_window();
-		if (!win || typeof win.jspaint_set_host_visibility!=="function") { return; }
-		const dialog=app.dialogEl;
-		const hidden=Boolean(dialog?.minimized || dialog?.hidden || dialog?.getAttribute("aria-hidden")==="true" || document.hidden);
-		if (hidden!==last_hidden) {
-			last_hidden=hidden; win.jspaint_set_host_visibility(hidden);
+		const win = current_window();
+		if (!win || typeof win.jspaint_set_host_visibility !== "function") { return; }
+		const dialog = app.dialogEl;
+		const hidden = Boolean(dialog?.minimized || dialog?.hidden || dialog?.getAttribute("aria-hidden") === "true" || document.hidden);
+		if (hidden !== last_hidden) {
+			last_hidden = hidden; win.jspaint_set_host_visibility(hidden);
 			if (hidden) { Promise.resolve(win.jspaint_flush?.()).catch(console.warn); }
 		}
 	}
-	async function paint_window(timeout_ms=60000) {
-		const give_up=Date.now()+timeout_ms;
+	async function paint_window(timeout_ms = 60000) {
+		const give_up = Date.now() + timeout_ms;
 		for (;;) {
 			if (app.signal?.aborted) { throw new Error("Paint was closed"); }
-			const win=current_window();
+			const win = current_window();
 			try {
-				if (typeof win?.jspaint_open==="function" && win.document.readyState==="complete" &&
+				if (typeof win?.jspaint_open === "function" && win.document.readyState === "complete" &&
 					!win.document.body.classList.contains("page-loading")) {
 					attach(win); return win;
 				}
 			} catch { /* between pages */ }
-			if (Date.now()>give_up) { throw new Error("Paint didn't start in time"); }
-			await new Promise(resolve=>setTimeout(resolve,100));
+			if (Date.now() > give_up) { throw new Error("Paint didn't start in time"); }
+			await new Promise((resolve) => setTimeout(resolve, 100));
 		}
 	}
-	let opening=Promise.resolve();
-	app.on("decode",file_agent=>{
-		const name=name_of(file_agent),path=file_agent.path;
+	let opening = Promise.resolve();
+	app.on("decode", (file_agent) => {
+		const name = name_of(file_agent), path = file_agent.path;
 		// Capture before a subsequent host open can destroy the previous FileAgent.
-		const reading=read_blob(file_agent,name).then(blob=>({blob,error:null}),error=>({blob:null,error}));
-		opening=opening.then(async()=>{
-			const {blob,error}=await reading;
-			if(error)throw error;
-			const win=await paint_window();
+		const reading = read_blob(file_agent, name).then((blob) => ({ blob, error: null }), (error) => ({ blob: null, error }));
+		opening = opening.then(async () => {
+			const { blob, error } = await reading;
+			if (error) throw error;
+			const win = await paint_window();
 			// An external change should not overwrite unsaved work without Paint's prompt.
-			const opened=await win.jspaint_open(blob,name,path?handle_for(path,file_agent):undefined);
+			const opened = await win.jspaint_open(blob, name, path ? handle_for(path, file_agent) : undefined);
 			win.jspaint_report_title?.();
 			if (!opened) { console.info("[Paint] File open canceled or failed"); }
-		}).catch(error=>{if(!app.signal?.aborted)console.error("[Paint] File open failed",error)});
+		}).catch((error) => { if (!app.signal?.aborted)console.error("[Paint] File open failed", error); });
 	});
-	app.on("ready",()=>{
-		const iframe=frame();
-		const initialize=()=>{void paint_window().catch(error=>{if(!app.signal?.aborted)console.warn("[Paint] Host setup failed",error)})};
-		iframe?.addEventListener("load",initialize,{signal:app.signal});
+	app.on("ready", () => {
+		const iframe = frame();
+		const initialize = () => { void paint_window().catch((error) => { if (!app.signal?.aborted)console.warn("[Paint] Host setup failed", error); }); };
+		iframe?.addEventListener("load", initialize, { signal: app.signal });
 		initialize();
-		const observer=new MutationObserver(visibility);
-		if(app.dialogEl)observer.observe(app.dialogEl,{attributes:true,attributeFilter:["class","style","hidden","aria-hidden","minimized"]});
+		const observer = new MutationObserver(visibility);
+		if (app.dialogEl)observer.observe(app.dialogEl, { attributes: true, attributeFilter: ["class", "style", "hidden", "aria-hidden", "minimized"] });
 		// Some older shell versions store minimize state only as a property.
-		const timer=setInterval(visibility,500);
-		document.addEventListener("visibilitychange",visibility,{signal:app.signal});
-		app.signal?.addEventListener("abort",()=>{observer.disconnect();clearInterval(timer)},{once:true});
-		const token=app.config?.join;
-		if(token!==undefined) {
+		const timer = setInterval(visibility, 500);
+		document.addEventListener("visibilitychange", visibility, { signal: app.signal });
+		app.signal?.addEventListener("abort", () => { observer.disconnect(); clearInterval(timer); }, { once: true });
+		const token = app.config?.join;
+		if (token !== undefined) {
 			delete app.config.join; // Do not persist bearer invitations in desktop session snapshots.
-			if(typeof token!=="string" || token.length!==34 || !/^p_[0-9a-f]{32}$/.test(token)) {
+			if (typeof token !== "string" || token.length !== 34 || !/^p_[0-9a-f]{32}$/.test(token)) {
 				console.warn("[Paint] Invalid invitation");
 			} else {
-				opening=opening.then(async()=>{
-					const win=await paint_window();
-					if(typeof win.jspaint_join==="function") { await win.jspaint_join(token); }
-					else { app.setTitle("Collaboration unavailable — update Paint"); }
-				}).catch(error=>{if(!app.signal?.aborted)console.warn("[Paint] Join failed",error)});
+				opening = opening.then(async () => {
+					const win = await paint_window();
+					if (typeof win.jspaint_join === "function") { await win.jspaint_join(token); } else { app.setTitle("Collaboration unavailable — update Paint"); }
+				}).catch((error) => { if (!app.signal?.aborted)console.warn("[Paint] Join failed", error); });
 			}
 		}
 	});
 	// Optional host lifecycle hooks; older Windows 93 builds simply ignore them.
-	app.beforeClose=async()=>{
-		const win=current_window();
-		return typeof win?.jspaint_before_close==="function" ? await win.jspaint_before_close() : true;
+	app.beforeClose = async () => {
+		const win = current_window();
+		return typeof win?.jspaint_before_close === "function" ? await win.jspaint_before_close() : true;
 	};
-	app.prepareForDesktopExit=async()=>{
-		const win=current_window();
-		if(typeof win?.jspaint_flush==="function") { await win.jspaint_flush(); }
+	app.prepareForDesktopExit = async () => {
+		const win = current_window();
+		if (typeof win?.jspaint_flush === "function") { await win.jspaint_flush(); }
 	};
-	app.on("destroy",()=>{const win=current_window();try{Promise.resolve(win?.jspaint_flush?.()).catch(()=>{})}catch{ /* The frame may already be closed. */ }});
+	app.on("destroy", () => { const win = current_window(); try { Promise.resolve(win?.jspaint_flush?.()).catch(() => {}); } catch { /* The frame may already be closed. */ } });
 	return undefined;
 }

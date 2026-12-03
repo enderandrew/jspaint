@@ -4,7 +4,7 @@ import { PROTOCOL_VERSION, MAX_MESSAGE_BYTES, valid_revision } from "./paint93-p
 import { blank_frame, copy_frame, apply_wire_tiles, merge_frames, same_pixels, plan_edit, expected_after } from "./paint93-replica.js";
 
 export class Paint93Client {
-	constructor(adapter, { endpoint, hello, socketFactory = url => new WebSocket(url), retry = true }) {
+	constructor(adapter, { endpoint, hello, socketFactory = (url) => new WebSocket(url), retry = true }) {
 		this.adapter = adapter;
 		this.endpoint = endpoint;
 		this.hello = hello;
@@ -43,8 +43,7 @@ export class Paint93Client {
 		if (this.closed || this.paused) { return; }
 		this.status("connecting");
 		let ws;
-		try { ws = this.socketFactory(this.endpoint); }
-		catch { this.disconnect("Connection could not be opened"); return; }
+		try { ws = this.socketFactory(this.endpoint); } catch { this.disconnect("Connection could not be opened"); return; }
 		this.socket = ws;
 		const current = () => !this.closed && this.socket === ws;
 		this.deadline = setTimeout(() => { if (current() && !this.ready) { ws.close(); } }, 20000);
@@ -52,7 +51,7 @@ export class Paint93Client {
 			if (!current()) { return; }
 			this.send({ type: "hello", version: PROTOCOL_VERSION, ...(this.resume ? { action: "resume", resume: this.resume } : this.hello) });
 		};
-		ws.onmessage = event => {
+		ws.onmessage = (event) => {
 			if (!current() || this.paused) { return; }
 			if (typeof event.data !== "string" || event.data.length > MAX_MESSAGE_BYTES ||
 				this.queuedBytes + event.data.length > 32 * 1024 * 1024 || this.queue.length > 2048) {
@@ -64,7 +63,7 @@ export class Paint93Client {
 			this.schedule(0);
 		};
 		ws.onerror = () => {};
-		ws.onclose = event => {
+		ws.onclose = (event) => {
 			if (current()) {
 				const rejected = event.code === 1008 || event.code === 4001;
 				const detail = event.code === 4001 ? "This participant reconnected elsewhere" : event.code === 1008 ? "Server refused the connection or request" : "Connection lost";
@@ -130,8 +129,7 @@ export class Paint93Client {
 				this.receive(JSON.parse(raw));
 			}
 			if (this.stage) {
-				if (Date.now()-this.stage.startedAt>20000) { this.disconnect("Snapshot timed out"); }
-				else { this.schedule(100); }
+				if (Date.now() - this.stage.startedAt > 20000) { this.disconnect("Snapshot timed out"); } else { this.schedule(100); }
 				return;
 			}
 			if (!this.ready || this.paused || !this.base) { return; }
@@ -150,12 +148,12 @@ export class Paint93Client {
 				} else { this.status("online"); }
 			}
 			this.sendPresence();
-			if (this.pending || JSON.stringify(this.cursor)!==this.lastCursor) { this.schedule(100); }
+			if (this.pending || JSON.stringify(this.cursor) !== this.lastCursor) { this.schedule(100); }
 		} catch (error) { this.freeze(error.message || "Invalid room state"); }
 	}
 	sendPresence() {
 		if (!this.ready || !this.connected || this.stage || !this.base) { return; }
-		if (this.cursor && (this.cursor.x<0 || this.cursor.y<0 || this.cursor.x>=this.base.width || this.cursor.y>=this.base.height)) { this.cursor = null; }
+		if (this.cursor && (this.cursor.x < 0 || this.cursor.y < 0 || this.cursor.x >= this.base.width || this.cursor.y >= this.base.height)) { this.cursor = null; }
 		const point = this.cursor;
 		const cursor = JSON.stringify(point);
 		if (cursor !== this.lastCursor && Date.now() - this.lastPresenceAt >= 100) {
@@ -175,7 +173,7 @@ export class Paint93Client {
 				break;
 			case "snapshot_begin":
 				if (!this.welcome || this.stage) { throw new Error("Unexpected snapshot"); }
-				this.stage = { frame: blank_frame(msg.width, msg.height, msg.revision, msg.epoch), seen: new Set(), startedAt:Date.now() };
+				this.stage = { frame: blank_frame(msg.width, msg.height, msg.revision, msg.epoch), seen: new Set(), startedAt: Date.now() };
 				break;
 			case "snapshot_tiles":
 				if (!this.stage) { throw new Error("Unexpected snapshot tiles"); }
@@ -263,7 +261,7 @@ export class Paint93Client {
 			// Preserve strokes made after the pending operation was sent.
 			this.lastSeq = msg.seq; this.pending = null;
 		} else {
-			if (this.adapter.normalize) { remote = this.adapter.normalize(remote, msg.tiles.map(tile => tile.key)); }
+			if (this.adapter.normalize) { remote = this.adapter.normalize(remote, msg.tiles.map((tile) => tile.key)); }
 			const local = this.adapter.capture();
 			const merged = merge_frames(this.base, local, remote);
 			if (!merged) { throw new Error("Overlapping tile edits. Save your local copy or resync."); }

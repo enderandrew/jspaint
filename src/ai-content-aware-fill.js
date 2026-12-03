@@ -92,7 +92,7 @@ export function fill_from_surroundings(target_ctx, region) {
 		const [sx, sy] = at(0), [ex, ey] = at(length - 1);
 		const left = Math.min(sx, ex), top = Math.min(sy, ey);
 		const w = Math.abs(ex - sx) + 1, h = Math.abs(ey - sy) + 1;
-		if (left < 0 || top < 0 || left+w > main_canvas.width || top+h > main_canvas.height) { return null; }
+		if (left < 0 || top < 0 || left + w > main_canvas.width || top + h > main_canvas.height) { return null; }
 		const canvas_data = main_ctx.getImageData(left, top, w, h).data;
 		const colors = new Float32Array(length * 3);
 		for (let i = 0; i < length; i++) {

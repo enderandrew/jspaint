@@ -3,7 +3,7 @@ const { page, close } = await open_paint();
 try {
 	await page.waitForFunction(() => typeof window.jspaint_open === "function" && !document.body.classList.contains("page-loading"));
 	await page.evaluate(() => {
-		window.__host_blob = new Promise(resolve => {
+		window.__host_blob = new Promise((resolve) => {
 			const canvas = document.createElement("canvas"); canvas.width = 17; canvas.height = 19;
 			canvas.getContext("2d").fillRect(0, 0, 17, 19);
 			canvas.toBlob(resolve, "image/png");

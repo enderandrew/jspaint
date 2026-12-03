@@ -4,7 +4,7 @@
 import { assert, canvas_box, click_menu_item, open_paint, select_tool, type_text_box } from "./helpers.mjs";
 
 const { page, close, errors } = await open_paint({ viewport: { width: 1280, height: 1000 } });
-await page.route("**/images/ai-manifest.json", route => route.fulfill({ json: { version: 1, sources: ["images/ai-1.jpg"] } }));
+await page.route("**/images/ai-manifest.json", (route) => route.fulfill({ json: { version: 1, sources: ["images/ai-1.jpg"] } }));
 // Only painting 1, whatever else is in images/, so the painting is always the same one
 await page.route(/\/images\/ai-(\d+)\.(jpg|png|webp)$/, (route, request) => {
 	const [, n, extension] = /ai-(\d+)\.(\w+)$/.exec(new URL(request.url()).pathname);

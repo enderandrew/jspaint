@@ -4,11 +4,14 @@ export function capture_parody_target() {
 	const root = root_history_node, node = current_history_node, selected = selection;
 	const canvas = selected ? selected.source_canvas : main_canvas;
 	const width = canvas.width, height = canvas.height, x = selected?.x, y = selected?.y;
-	return {canvas,width,height,is_current() {
-		return root_history_node === root && current_history_node === node && selection === selected &&
-			(selected ? selected.source_canvas : main_canvas) === canvas &&
-			canvas.width === width && canvas.height === height && selected?.x === x && selected?.y === y;
-	}};
+	return { canvas,
+		width,
+		height,
+		is_current() {
+			return root_history_node === root && current_history_node === node && selection === selected &&
+				(selected ? selected.source_canvas : main_canvas) === canvas &&
+				canvas.width === width && canvas.height === height && selected?.x === x && selected?.y === y;
+		} };
 }
 
 export function parody_task() {
@@ -42,7 +45,7 @@ export function claim_parody_ink(name, stop) {
 	if (owner && owner.name !== name) {
 		const previous = owner; owner = null; previous.stop();
 	}
-	owner = {name,stop};
+	owner = { name, stop };
 }
 /** @param {string} name */
 export function release_parody_ink(name) {

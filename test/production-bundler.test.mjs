@@ -16,8 +16,8 @@ const html = '<script type="module" src="src/core.js"></script>\n' +
 
 test("HTML phases exclude comments and keep classic state boundary", () => {
 	const plan = startup_plan(html);
-	assert.deepEqual(plan.early.map(script => script.source), ["src/core.js", "src/extra.js"]);
-	assert.deepEqual(plan.late.map(script => script.source), ["src/app.js"]);
+	assert.deepEqual(plan.early.map((script) => script.source), ["src/core.js", "src/extra.js"]);
+	assert.deepEqual(plan.late.map((script) => script.source), ["src/app.js"]);
 	assert.throws(() => startup_plan(html.replace("defer src=", "src=")), /app-state/);
 	assert.throws(() => startup_plan(html.replace('type="module"', 'async type="module"')), /Unsupported/);
 	assert.deepEqual(parse_build_arguments(["--optimized", "custom-dist"], "default-dist"), { directory: "custom-dist", optimized: true });
@@ -34,7 +34,7 @@ test("two bundles preserve phase order, live bindings, lazy imports and original
 			"core.js": 'globalThis.events.push("core"); export let value = 1; export const increment = () => ++value;',
 			"extra.js": 'import { value } from "./core.js"; globalThis.events.push("extra:"+value);',
 			"app.js": 'import { value, increment } from "./core.js"; import { sort } from "./defragment-sort.js"; globalThis.events.push("app:"+globalThis.state); export const read = () => value; export const change = increment; export const lazy = () => import("./optional.js"); export const workerSort = sort;',
-			"defragment-sort.js": 'export const sort = value => value + 1;',
+			"defragment-sort.js": "export const sort = value => value + 1;",
 			"optional.js": 'import { value } from "./core.js"; globalThis.events.push("lazy"); export const read = () => value;',
 			"app-state.js": 'globalThis.state = "ready";',
 			"localization.js": 'globalThis.language = "en";',
@@ -58,7 +58,7 @@ test("two bundles preserve phase order, live bindings, lazy imports and original
 		const app = await import(pathToFileURL(path.join(dir, "src/app.js")).href);
 		const core = await import(pathToFileURL(path.join(dir, "src/core.js")).href);
 		assert.equal(app.read(), 1);
-		assert.equal(app.workerSort(4),5);
+		assert.equal(app.workerSort(4), 5);
 		app.change();
 		assert.equal(core.value, 2);
 		assert.equal(app.read(), 2);

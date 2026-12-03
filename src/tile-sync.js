@@ -98,12 +98,12 @@ export function encode_tile(image_data, tile) {
  * @param {ImageData} image_data @param {Tile[]} tiles @param {number} [concurrency]
  */
 export function encode_tiles_as_blobs(image_data, tiles, concurrency = 4) {
-	return map_bounded(tiles, concurrency, async tile => {
+	return map_bounded(tiles, concurrency, async (tile) => {
 		const lease = acquire_scratch_canvas(tile.width, tile.height);
 		try {
 			lease.ctx.putImageData(image_data, -tile.x, -tile.y, tile.x, tile.y, tile.width, tile.height);
 			const blob = await new Promise((resolve, reject) => {
-				lease.canvas.toBlob(value => value ? resolve(value) : reject(new Error("Tile encoding failed")), "image/png");
+				lease.canvas.toBlob((value) => value ? resolve(value) : reject(new Error("Tile encoding failed")), "image/png");
 			});
 			return { tile, blob };
 		} finally { lease.release(); }
@@ -131,7 +131,7 @@ export function tile_differs(ctx, tile, pixels) {
 /** @param {ImageData} to @param {Tile} tile @param {ImageData} pixels */
 export function copy_tile_pixels(to, tile, pixels) {
 	for (let row = 0; row < tile.height; row++) {
-		to.data.set(pixels.data.subarray(row*tile.width*4, (row+1)*tile.width*4), ((tile.y+row)*to.width+tile.x)*4);
+		to.data.set(pixels.data.subarray(row * tile.width * 4, (row + 1) * tile.width * 4), ((tile.y + row) * to.width + tile.x) * 4);
 	}
 }
 

@@ -21,7 +21,7 @@ async function exercise(url, expected_host, expected_transport = expected_host =
 	try {
 		await page.waitForFunction(() => !document.body.classList.contains("page-loading"));
 		const initial = await page.evaluate(() => ({
-			requests: performance.getEntriesByType("resource").filter(entry => {
+			requests: performance.getEntriesByType("resource").filter((entry) => {
 				const url = new URL(entry.name);
 				return url.origin === location.origin && url.pathname.endsWith(".js");
 			}).length,
@@ -34,7 +34,7 @@ async function exercise(url, expected_host, expected_transport = expected_host =
 		const result = await page.evaluate(async () => {
 			const functions = await import("./src/functions.js");
 			const same_module = functions.get_tool_by_id === window.get_tool_by_id;
-			const blob = await new Promise(resolve => {
+			const blob = await new Promise((resolve) => {
 				const canvas = document.createElement("canvas");
 				canvas.width = 23; canvas.height = 17;
 				const ctx = canvas.getContext("2d");
@@ -53,8 +53,12 @@ async function exercise(url, expected_host, expected_transport = expected_host =
 			return { same_module, opened, dimensions, painted, undone, redone };
 		});
 		assert.deepEqual(result, {
-			same_module: true, opened: true, dimensions: [23, 17],
-			painted: [255, 0, 255, 255], undone: [255, 255, 255, 255], redone: [255, 0, 255, 255],
+			same_module: true,
+			opened: true,
+			dimensions: [23, 17],
+			painted: [255, 0, 255, 255],
+			undone: [255, 255, 255, 255],
+			redone: [255, 0, 255, 255],
 		});
 		return initial;
 	} finally { await close(); }

@@ -29,7 +29,7 @@ export function decode_rgba(value, size) {
 	if (typeof value !== "string" || value.length !== 4 * Math.ceil(size / 3)) { throw new Error("Invalid tile length"); }
 	const binary = atob(value);
 	if (binary.length !== size || btoa(binary) !== value) { throw new Error("Invalid tile data"); }
-	return Uint8ClampedArray.from(binary, char => char.charCodeAt(0));
+	return Uint8ClampedArray.from(binary, (char) => char.charCodeAt(0));
 }
 
 export function capture_frame(image) {
@@ -41,7 +41,7 @@ export function capture_frame(image) {
 			const offset = ((rect.y + y) * frame.width + rect.x) * 4;
 			bytes.set(image.data.subarray(offset, offset + rect.width * 4), y * rect.width * 4);
 		}
-		if (bytes.some(value => value !== 0)) { frame.tiles.set(key, encode_rgba(bytes)); }
+		if (bytes.some((value) => value !== 0)) { frame.tiles.set(key, encode_rgba(bytes)); }
 	}
 	return frame;
 }
@@ -72,8 +72,7 @@ export function apply_wire_tiles(frame, tiles, seen = new Set()) {
 		if (!rect || seen.has(tile.key)) { throw new Error("Invalid or duplicate tile"); }
 		seen.add(tile.key);
 		const bytes = decode_rgba(tile.rgba, rect.width * rect.height * 4);
-		if (bytes.some(value => value !== 0)) { frame.tiles.set(tile.key, tile.rgba); }
-		else { frame.tiles.delete(tile.key); }
+		if (bytes.some((value) => value !== 0)) { frame.tiles.set(tile.key, tile.rgba); } else { frame.tiles.delete(tile.key); }
 	}
 }
 
@@ -105,12 +104,17 @@ export function merge_frames(base, local, remote) {
 export function plan_edit(base, local, seq, role, force_replace = false) {
 	if (force_replace || !same_size(base, local)) {
 		if (role !== "owner") { throw new Error("Only the room owner can resize the canvas"); }
-		return { type: "replace", seq, base: base.revision, epoch: base.epoch,
-			width: local.width, height: local.height, tiles: [...local.tiles].map(([key, rgba]) => ({ key, rgba })) };
+		return { type: "replace",
+			seq,
+			base: base.revision,
+			epoch: base.epoch,
+			width: local.width,
+			height: local.height,
+			tiles: [...local.tiles].map(([key, rgba]) => ({ key, rgba })) };
 	}
 	const keys = [...new Set([...base.tiles.keys(), ...local.tiles.keys()])]
-		.filter(key => base.tiles.get(key) !== local.tiles.get(key)).slice(0, MAX_PATCH_TILES);
-	return keys.length ? { type: "patch", seq, base: base.revision, epoch: base.epoch, tiles: keys.map(key => wire_tile(local, key)) } : null;
+		.filter((key) => base.tiles.get(key) !== local.tiles.get(key)).slice(0, MAX_PATCH_TILES);
+	return keys.length ? { type: "patch", seq, base: base.revision, epoch: base.epoch, tiles: keys.map((key) => wire_tile(local, key)) } : null;
 }
 
 // Reconstruct exactly what the pending mutation would have committed. Other

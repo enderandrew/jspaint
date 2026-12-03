@@ -14,10 +14,10 @@ export function pixel_dirty_rect(before, after, width, height) {
 	// ImageData buffers are normally aligned. Handle arbitrary typed array views too.
 	const a = before.byteOffset % 4 === 0 ? new Uint32Array(before.buffer, before.byteOffset, size / 4) : null;
 	const b = after.byteOffset % 4 === 0 ? new Uint32Array(after.buffer, after.byteOffset, size / 4) : null;
-	const differs = a && b ? i => a[i] !== b[i] : i => {
+	const differs = a && b ? (i) => a[i] !== b[i] : (i) => {
 		const offset = i * 4;
-		return before[offset] !== after[offset] || before[offset+1] !== after[offset+1] ||
-			before[offset+2] !== after[offset+2] || before[offset+3] !== after[offset+3];
+		return before[offset] !== after[offset] || before[offset + 1] !== after[offset + 1] ||
+			before[offset + 2] !== after[offset + 2] || before[offset + 3] !== after[offset + 3];
 	};
 	let left = width, right = -1, top = -1, bottom = -1;
 	for (let y = 0; y < height; y++) {
@@ -32,7 +32,7 @@ export function pixel_dirty_rect(before, after, width, height) {
 		left = Math.min(left, first);
 		right = Math.max(right, last);
 	}
-	return top === -1 ? null : { x: left, y: top, width: right-left+1, height: bottom-top+1 };
+	return top === -1 ? null : { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
 }
 
 /** @param {Rect} a @param {Rect} b @returns {Rect} */
@@ -40,13 +40,13 @@ export function union_rect(a, b) {
 	if (!a.width || !a.height) { return { x: b.x, y: b.y, width: b.width, height: b.height }; }
 	if (!b.width || !b.height) { return { x: a.x, y: a.y, width: a.width, height: a.height }; }
 	const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
-	return { x, y, width: Math.max(a.x+a.width,b.x+b.width)-x, height: Math.max(a.y+a.height,b.y+b.height)-y };
+	return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
 }
 
 /** @param {Rect} outer @param {Rect} inner */
 export function rect_contains(outer, inner) {
 	return inner.x >= outer.x && inner.y >= outer.y &&
-		inner.x+inner.width <= outer.x+outer.width && inner.y+inner.height <= outer.y+outer.height;
+		inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
 }
 
 /**
@@ -61,12 +61,11 @@ export async function map_bounded(items, concurrency, task) {
 	async function worker() {
 		while (!failed && index < items.length) {
 			const i = index++;
-			try { results[i] = await task(items[i], i); }
-			catch (error) { failed = true; throw error; }
+			try { results[i] = await task(items[i], i); } catch (error) { failed = true; throw error; }
 		}
 	}
-	const settled = await Promise.allSettled(Array.from({length: Math.min(concurrency, items.length)}, worker));
-	const rejected = settled.find(result => result.status === "rejected");
+	const settled = await Promise.allSettled(Array.from({ length: Math.min(concurrency, items.length) }, worker));
+	const rejected = settled.find((result) => result.status === "rejected");
 	if (rejected?.status === "rejected") { throw rejected.reason; }
 	return results;
 }

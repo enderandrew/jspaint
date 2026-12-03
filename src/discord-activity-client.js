@@ -150,7 +150,7 @@ export const discordActivitySystemHooks = {
 
 		const { shareImage } = await import("./discord-activity-client.js");
 
-		const choice = await save_as_prompt({ dialogTitle, defaultFileName, defaultFileFormatID, formats }).catch(error => { if (error.name === "AbortError") { return null; } throw error; });
+		const choice = await save_as_prompt({ dialogTitle, defaultFileName, defaultFileFormatID, formats }).catch((error) => { if (error.name === "AbortError") { return null; } throw error; });
 		if (!choice) { return; }
 		const { newFileName, newFileFormatID } = choice;
 		const blob = await getBlob(newFileFormatID);

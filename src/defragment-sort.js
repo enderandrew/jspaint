@@ -31,18 +31,18 @@ export function cluster_key(r, g, b, a) {
  */
 export function sort_cluster_pixels(bytes) {
 	if (bytes.byteLength % 4 || bytes.byteOffset % 4) { throw new Error("Invalid RGBA buffer"); }
-	const pixels = new Uint32Array(bytes.buffer,bytes.byteOffset,bytes.byteLength/4);
+	const pixels = new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
 	const counts = new Uint32Array(65536);
-	const key_at = i => cluster_key(bytes[i*4],bytes[i*4+1],bytes[i*4+2],bytes[i*4+3]);
-	for (let i=0;i<pixels.length;i++) { counts[key_at(i)]++; }
+	const key_at = (i) => cluster_key(bytes[i * 4], bytes[i * 4 + 1], bytes[i * 4 + 2], bytes[i * 4 + 3]);
+	for (let i = 0; i < pixels.length; i++) { counts[key_at(i)]++; }
 	const starts = new Uint32Array(65536);
-	let offset=0;
-	for (let k=0;k<counts.length;k++) { starts[k]=offset; offset+=counts[k]; }
-	const next=starts.slice(), sorted=new Uint32Array(pixels.length);
-	for (let i=0;i<pixels.length;i++) { sorted[next[key_at(i)]++]=pixels[i]; }
+	let offset = 0;
+	for (let k = 0; k < counts.length; k++) { starts[k] = offset; offset += counts[k]; }
+	const next = starts.slice(), sorted = new Uint32Array(pixels.length);
+	for (let i = 0; i < pixels.length; i++) { sorted[next[key_at(i)]++] = pixels[i]; }
 	// Preserve the exact original numerical ordering within each bucket.
-	for (let k=0;k<counts.length;k++) {
-		if (counts[k]>1) { sorted.subarray(starts[k],starts[k]+counts[k]).sort(); }
+	for (let k = 0; k < counts.length; k++) {
+		if (counts[k] > 1) { sorted.subarray(starts[k], starts[k] + counts[k]).sort(); }
 	}
 	pixels.set(sorted);
 	return bytes;

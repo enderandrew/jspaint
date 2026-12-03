@@ -23,12 +23,12 @@ export function acquire_scratch_canvas(width, height) {
 	if (!ctx) { throw new Error("Could not allocate scratch canvas context"); }
 	let released = false;
 	return {
-		canvas: result, ctx,
+		canvas: result,
+		ctx,
 		release() {
 			if (released) { return; }
 			released = true;
-			if (small && free.length < MAX_FREE) { free.push(result); }
-			else { result.width = result.height = 0; }
+			if (small && free.length < MAX_FREE) { free.push(result); } else { result.width = result.height = 0; }
 		},
 	};
 }

@@ -84,7 +84,7 @@ function touch(node) {
 	unpacked.push(node);
 	// Never evict the image being returned by the getter or the active history node.
 	while (over_budget(MAX_UNPACKED, MAX_RAW_BYTES)) {
-		const oldest = unpacked.find(other => other !== node && other !== active_node());
+		const oldest = unpacked.find((other) => other !== node && other !== active_node());
 		if (!oldest || !pack(oldest)) { break; }
 	}
 	schedule_idle_packing();
@@ -93,12 +93,12 @@ function touch(node) {
 function schedule_idle_packing() {
 	if (idle_scheduled || typeof pako === "undefined" ||
 		!over_budget(KEEP_UNPACKED, KEEP_RAW_BYTES) ||
-		!unpacked.some(node => node !== active_node())) { return; }
+		!unpacked.some((node) => node !== active_node())) { return; }
 	idle_scheduled = true;
 	const run = (/** @type {IdleDeadline | undefined} */ deadline) => {
 		idle_scheduled = false;
 		while (over_budget(KEEP_UNPACKED, KEEP_RAW_BYTES)) {
-			const oldest = unpacked.find(other => other !== active_node());
+			const oldest = unpacked.find((other) => other !== active_node());
 			if (!oldest || !pack(oldest)) { return; }
 			if (deadline && deadline.timeRemaining() < 8) { break; }
 		}
@@ -317,7 +317,7 @@ export function patch_history_image_data(node, x, y, width, height, data) {
 	if (store && store.packed) {
 		// New pixels supersede any older patch entirely covered by this rectangle.
 		// The caller shares one immutable patch buffer across all history nodes.
-		store.pending = store.pending.filter(older => !rect_contains(patch, older));
+		store.pending = store.pending.filter((older) => !rect_contains(patch, older));
 		store.pending.push(patch);
 		const pending_bytes = store.pending.reduce((sum, item) => sum + item.data.byteLength, 0);
 		if (store.pending.length > MAX_PENDING_PATCHES || pending_bytes > store.width * store.height * 8) {
@@ -363,7 +363,15 @@ export function history_storage_stats(nodes) {
 		for (const patch of store?.pending || []) { pending_patches++; pending_buffers.add(patch.data); }
 	}
 	const pending_bytes = [...pending_buffers].reduce((sum, data) => sum + data.byteLength, 0);
-	return { nodes: nodes.length, unpacked: unpacked.length, packed, deltas, packed_bytes, unpacked_bytes,
-		pending_patches, pending_bytes, raw_cache_bytes: raw_bytes(),
-		raw_cache_soft_limit: KEEP_RAW_BYTES, raw_cache_hard_limit: MAX_RAW_BYTES };
+	return { nodes: nodes.length,
+		unpacked: unpacked.length,
+		packed,
+		deltas,
+		packed_bytes,
+		unpacked_bytes,
+		pending_patches,
+		pending_bytes,
+		raw_cache_bytes: raw_bytes(),
+		raw_cache_soft_limit: KEEP_RAW_BYTES,
+		raw_cache_hard_limit: MAX_RAW_BYTES };
 }

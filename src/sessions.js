@@ -138,20 +138,19 @@ class LocalSession {
 				if (!last_bitmap || fingerprint !== last_fingerprint) {
 					// HTMLCanvasElement.toBlob takes its bitmap snapshot when called.
 					last_bitmap = new Promise((resolve, reject) => {
-						main_canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("Could not encode canvas")), "image/png");
+						main_canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Could not encode canvas")), "image/png");
 					});
 					last_fingerprint = fingerprint;
 				}
 				const bitmap = last_bitmap;
 				this.last_backup = save_document_backup(session_id, bitmap, fingerprint, layers).then(() => {
 					warned = false;
-				}, error => {
+				}, (error) => {
 					if (last_bitmap === bitmap) { last_bitmap = null; last_fingerprint = ""; }
 					if (this.ended) { log("Backup failed for closed session", error); return; }
 					if (!warned) {
 						warned = true;
-						if (error?.name === "QuotaExceededError") { storage_quota_exceeded(); }
-						else { show_error_message("Automatic backup failed. Save your picture manually.", error); }
+						if (error?.name === "QuotaExceededError") { storage_quota_exceeded(); } else { show_error_message("Automatic backup failed. Save your picture manually.", error); }
 					}
 				});
 			} catch (error) {
@@ -182,8 +181,7 @@ class LocalSession {
 				});
 			}, loaded, true, true, is_current);
 		};
-		if (fresh) { loaded(); this.save_image_to_storage_soon(); }
-		else read_document_backup(session_id).then(backup => {
+		if (fresh) { loaded(); this.save_image_to_storage_soon(); } else read_document_backup(session_id).then((backup) => {
 			if (!is_current()) { return; }
 			if (!backup) {
 				loaded();
@@ -202,16 +200,16 @@ class LocalSession {
 					open_backup(info, backup);
 				});
 			} else {
-				load_image_from_uri(backup.uri).then(info => {
+				load_image_from_uri(backup.uri).then((info) => {
 					if (is_current()) { open_backup(info, backup); }
-				}, error => {
+				}, (error) => {
 					if (!is_current()) { return; }
 					this.restore_failed = true;
 					loaded();
 					show_error_message("Failed to open automatic backup. Save to a new document to preserve the old backup.", error);
 				});
 			}
-		}, error => {
+		}, (error) => {
 			if (!is_current()) { return; }
 			this.restore_failed = true;
 			loaded();
@@ -378,7 +376,7 @@ function make_tiled_picture(is_current = () => true) {
 				const after = all.ctx.getImageData(0, 0, width, height);
 				if (main_canvas.width !== width || main_canvas.height !== height ||
 					!image_data_match(canvas_image_data(), after, 0)) {
-					picture.apply(ctx => { /** @type {any} */ (ctx).copy(all); });
+					picture.apply((ctx) => { /** @type {any} */ (ctx).copy(all); });
 				}
 				synced = after;
 				known_tiles = {};
@@ -392,7 +390,7 @@ function make_tiled_picture(is_current = () => true) {
 				const changed = incoming.map(({ tile }, i) => ({ tile, pixels: patches[i] }))
 					.filter(({ tile, pixels }) => tile_differs(main_ctx, tile, pixels));
 				if (changed.length) {
-					picture.apply(ctx => {
+					picture.apply((ctx) => {
 						for (const { tile, pixels } of changed) { ctx.putImageData(pixels, tile.x, tile.y); }
 					});
 				}
@@ -1112,7 +1110,7 @@ const end_current_session = () => {
 		current_session = null;
 	}
 };
-const generate_session_id = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
+const generate_session_id = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 const update_session_from_location_hash = () => {
 	const session_match = location.hash.match(/^#?(?:.*,)?(session|local):(.*)$/i);
 	const load_from_url_match = location.hash.match(/^#?(?:.*,)?(load):(.*)$/i);
@@ -1120,8 +1118,7 @@ const update_session_from_location_hash = () => {
 		const local = session_match[1].toLowerCase() === "local";
 		const session_id = session_match[2];
 		let decoded_session_id;
-		try { decoded_session_id = decodeURIComponent(session_id); }
-		catch { show_error_message("Invalid session ID encoding."); return; }
+		try { decoded_session_id = decodeURIComponent(session_id); } catch { show_error_message("Invalid session ID encoding."); return; }
 		if (session_id === "") {
 			log("Invalid session ID; session ID cannot be empty");
 			end_current_session();
@@ -1169,8 +1166,7 @@ const update_session_from_location_hash = () => {
 		}
 	} else if (load_from_url_match) {
 		let url;
-		try { url = decodeURIComponent(load_from_url_match[2]); }
-		catch { show_error_message("Invalid image URL encoding."); return; }
+		try { url = decodeURIComponent(load_from_url_match[2]); } catch { show_error_message("Invalid image URL encoding."); return; }
 
 		const uris = get_uris(url);
 		if (uris.length === 0) {
@@ -1214,8 +1210,7 @@ const new_local_session = () => {
 	log("Changing URL to start new session...");
 	const id = generate_session_id();
 	fresh_session_id = id;
-	try { change_url_param("local", id); }
-	finally { fresh_session_id = null; }
+	try { change_url_param("local", id); } finally { fresh_session_id = null; }
 };
 
 async function start_native_room(mode, token) {
@@ -1228,10 +1223,10 @@ async function start_native_room(mode, token) {
 	const previous = current_session;
 	try {
 		// A direct invite can arrive before asynchronous local restoration completes.
-		const deadline = Date.now()+15000;
-		while (Date.now()<deadline) {
+		const deadline = Date.now() + 15000;
+		while (Date.now() < deadline) {
 			if (previous !== current_session || !previous.restoring) { break; }
-			await new Promise(resolve => setTimeout(resolve,100));
+			await new Promise((resolve) => setTimeout(resolve, 100));
 		}
 		if (previous !== current_session || previous.restoring) { return false; }
 		const approved = await confirm_paint93_start(mode);
@@ -1250,26 +1245,21 @@ async function start_native_room(mode, token) {
 }
 
 if (native_multiplayer) {
-	register_room_joiner(token => start_native_room("join", token));
+	register_room_joiner((token) => start_native_room("join", token));
 }
-window.paint93_action = action => {
+window.paint93_action = (action) => {
 	if (!native_multiplayer) { return; }
 	if (action === "host" || action === "blank") {
 		void start_native_room(action);
-	}
-	else if (action === "join") {
+	} else if (action === "join") {
 		show_paint93_join((mode, token) => start_native_room(mode, token));
-	}
-	else if (action === "leave") {
+	} else if (action === "leave") {
 		native_room?.leave();
-	}
-	else if (action === "invite") {
+	} else if (action === "invite") {
 		native_room?.invite();
-	}
-	else if (action === "status") {
+	} else if (action === "status") {
 		native_room?.showStatus();
-	}
-	else if (action === "resync") {
+	} else if (action === "resync") {
 		native_room?.resync();
 	}
 };

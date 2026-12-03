@@ -112,7 +112,7 @@ export function stop_blue_screen_brush(restore_colors = true) {
 	const old_pattern = pattern;
 	pattern = null;
 	if (restore_colors && colors_before) {
-		for (const slot of /** @type {const} */ (["foreground","background","ternary"])) {
+		for (const slot of /** @type {const} */ (["foreground", "background", "ternary"])) {
 			if (root_history_node === active_document || selected_colors[slot] === old_pattern) { selected_colors[slot] = colors_before[slot]; }
 		}
 		$G.trigger("option-changed");

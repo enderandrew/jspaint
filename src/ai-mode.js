@@ -61,14 +61,14 @@ $G.on("history-update", () => {
 export async function find_sources() {
 	if (source_urls) { return source_urls; }
 	if (!catalog_request) {
-		catalog_request = fetch("images/ai-manifest.json").then(async response => {
+		catalog_request = fetch("images/ai-manifest.json").then(async (response) => {
 			if (!response.ok) { throw new Error("AI painting catalog unavailable"); }
 			const catalog = await response.json();
 			if (catalog.version !== 1 || !Array.isArray(catalog.sources)) { throw new Error("Invalid AI painting catalog"); }
-			source_urls = [...new Set(catalog.sources.filter(url => typeof url === "string" && /^images\/ai-\d+\.(jpg|png|webp|jpeg)$/.test(url)))];
+			source_urls = [...new Set(catalog.sources.filter((url) => typeof url === "string" && /^images\/ai-\d+\.(jpg|png|webp|jpeg)$/.test(url)))];
 			return source_urls;
-		}).catch(error => {
-			console.warn("Regenerate the AI catalog with npm run generate:ai-manifest",error);
+		}).catch((error) => {
+			console.warn("Regenerate the AI catalog with npm run generate:ai-manifest", error);
 			return [];
 		}).finally(() => { catalog_request = null; });
 	}
@@ -210,55 +210,55 @@ export async function start_ai_mode({ different = false } = {}) {
 		claim_parody_ink("ai", () => stop_ai_mode());
 		starting = true;
 		try {
-		deselect();
-		cancel();
-		$G.triggerHandler("session-update"); // autosave the old document
-		new_local_session();
-		reset_file();
+			deselect();
+			cancel();
+			$G.triggerHandler("session-update"); // autosave the old document
+			new_local_session();
+			reset_file();
 
-		if (!colors_before) {
-			colors_before = { foreground: selected_colors.foreground, background: selected_colors.background, ternary: selected_colors.ternary };
-		}
-		$("body").addClass("ai-mode"); // before the canvas goes blank, so it isn't mistaken for data loss (sessions.js)
-		reset_canvas_and_history();
+			if (!colors_before) {
+				colors_before = { foreground: selected_colors.foreground, background: selected_colors.background, ternary: selected_colors.ternary };
+			}
+			$("body").addClass("ai-mode"); // before the canvas goes blank, so it isn't mistaken for data loss (sessions.js)
+			reset_canvas_and_history();
 
 		// Size the canvas to the painting (within reason), and make it blank (transparent, shown as white).
-		const scale = Math.min(1, MAX_CANVAS_SIZE / Math.max(img.naturalWidth, img.naturalHeight));
-		main_canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-		main_canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-		main_ctx.disable_image_smoothing();
-		main_ctx.clearRect(0, 0, main_canvas.width, main_canvas.height);
-		root_history_node.image_data = main_ctx.getImageData(0, 0, main_canvas.width, main_canvas.height);
-		root_history_node.name = "New AI Masterpiece";
+			const scale = Math.min(1, MAX_CANVAS_SIZE / Math.max(img.naturalWidth, img.naturalHeight));
+			main_canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+			main_canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+			main_ctx.disable_image_smoothing();
+			main_ctx.clearRect(0, 0, main_canvas.width, main_canvas.height);
+			root_history_node.image_data = main_ctx.getImageData(0, 0, main_canvas.width, main_canvas.height);
+			root_history_node.name = "New AI Masterpiece";
 
-		current_source_url = url;
-		source_image = img;
-		source_canvas = null;
-		ai_document = root_history_node;
-		announced_complete = false;
-		fit_source(main_canvas.width, main_canvas.height);
-		use_ai_ink();
+			current_source_url = url;
+			source_image = img;
+			source_canvas = null;
+			ai_document = root_history_node;
+			announced_complete = false;
+			fit_source(main_canvas.width, main_canvas.height);
+			use_ai_ink();
 
-		main_canvas.style.background = "#fff"; // the blank areas show as a white canvas, not a transparency checkerboard
-		update_title();
-		$canvas_area.trigger("resize");
-		$G.triggerHandler("history-update");
-		$G.triggerHandler("session-update");
-		$status_text.text("✨ AI Mode: just start painting. The AI will take it from there.");
+			main_canvas.style.background = "#fff"; // the blank areas show as a white canvas, not a transparency checkerboard
+			update_title();
+			$canvas_area.trigger("resize");
+			$G.triggerHandler("history-update");
+			$G.triggerHandler("session-update");
+			$status_text.text("✨ AI Mode: just start painting. The AI will take it from there.");
 
-		if (!shown_intro) {
-			shown_intro = true;
-			showMessageBox({
-				title: "AI Mode",
-				iconID: "info",
-				message: "AI Mode is on.\n\nUse any tool and our state-of-the-art neural brush will turn your strokes into a masterpiece. No talent required!",
-			});
-		}
+			if (!shown_intro) {
+				shown_intro = true;
+				showMessageBox({
+					title: "AI Mode",
+					iconID: "info",
+					message: "AI Mode is on.\n\nUse any tool and our state-of-the-art neural brush will turn your strokes into a masterpiece. No talent required!",
+				});
+			}
 		} catch (error) {
 			stop_ai_mode(false);
 			release_parody_ink("ai");
 			$("body").removeClass("ai-mode");
-			show_error_message("AI Mode failed to start.",error);
+			show_error_message("AI Mode failed to start.", error);
 		} finally { starting = false; }
 	}, abandon);
 }
@@ -276,7 +276,7 @@ export function stop_ai_mode(flatten = true) {
 	main_canvas.style.background = "";
 	$("body").removeClass("ai-mode");
 	if (colors_before) {
-		for (const slot of /** @type {const} */ (["foreground","background","ternary"])) {
+		for (const slot of /** @type {const} */ (["foreground", "background", "ternary"])) {
 			if (document_still_ours || selected_colors[slot] === ai_ink) { selected_colors[slot] = colors_before[slot]; }
 		}
 		colors_before = null;

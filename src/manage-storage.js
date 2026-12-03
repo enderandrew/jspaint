@@ -78,8 +78,7 @@ function manage_storage() {
 
 		$remove.on("click", async () => {
 			$remove.prop("disabled", true);
-			try { await remove_document_backup(k.replace("image#", "")); }
-			catch (error) {
+			try { await remove_document_backup(k.replace("image#", "")); } catch (error) {
 				$remove.prop("disabled", false);
 				showMessageBox({ title: "Storage Error", message: "Could not remove the backup: " + String(error) });
 				return;
@@ -134,7 +133,7 @@ function manage_storage() {
 		if ($storage_manager.closed) { return; }
 		for (const backup of backups) {
 			const id = backup.session_id;
-			if ($table.find("tr").toArray().some(row => row.getAttribute("data-session") === id)) { continue; }
+			if ($table.find("tr").toArray().some((row) => row.getAttribute("data-session") === id)) { continue; }
 			addRow(`image#${id}`, URL.createObjectURL(backup.blob));
 			$table.find("tr").last().attr("data-session", id);
 		}

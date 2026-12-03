@@ -55,31 +55,30 @@ function read_clusters(source) {
 
 /** @param {ReturnType<typeof capture_parody_target>} target @param {AbortSignal} signal */
 async function compute_sorted(target, signal) {
-	const read = () => target.canvas.ctx.getImageData(0,0,target.width,target.height);
+	const read = () => target.canvas.ctx.getImageData(0, 0, target.width, target.height);
 	if (signal.aborted || !target.is_current()) { return null; }
 	// Transfer the pixel buffer, so worker processing doesn't clone the bitmap.
 	let worker;
 	try {
-		worker = new Worker(new URL("src/defragment-worker.js", document.baseURI), {type:"module"});
+		worker = new Worker(new URL("src/defragment-worker.js", document.baseURI), { type: "module" });
 		const data = read();
-		const buffer = await new Promise((resolve,reject)=>{
-			const abort=()=>reject(new DOMException("Canceled","AbortError"));
-			signal.addEventListener("abort",abort,{once:true});
-			worker.onmessage=event=>{
-				signal.removeEventListener("abort",abort);
-				if (event.data.error) { reject(new Error(event.data.error)); }
-				else { resolve(event.data.buffer); }
+		const buffer = await new Promise((resolve, reject) => {
+			const abort = () => reject(new DOMException("Canceled", "AbortError"));
+			signal.addEventListener("abort", abort, { once: true });
+			worker.onmessage = (event) => {
+				signal.removeEventListener("abort", abort);
+				if (event.data.error) { reject(new Error(event.data.error)); } else { resolve(event.data.buffer); }
 			};
-			worker.onerror=event=>{ event.preventDefault(); signal.removeEventListener("abort",abort); reject(new Error("Defragment worker unavailable")); };
-			worker.postMessage({buffer:data.data.buffer},[data.data.buffer]);
+			worker.onerror = (event) => { event.preventDefault(); signal.removeEventListener("abort", abort); reject(new Error("Defragment worker unavailable")); };
+			worker.postMessage({ buffer: data.data.buffer }, [data.data.buffer]);
 		});
 		if (signal.aborted || !target.is_current()) { return null; }
-		return new ImageData(new Uint8ClampedArray(buffer),target.width,target.height);
+		return new ImageData(new Uint8ClampedArray(buffer), target.width, target.height);
 	} catch (error) {
 		if (signal.aborted || !target.is_current()) { return null; }
 		// Browser/file-protocol/worker restrictions: preserve the effect with a synchronous fallback.
-		console.warn("Defragment worker unavailable; using local sorting",error);
-		const data=read(); sort_cluster_pixels(data.data); return data;
+		console.warn("Defragment worker unavailable; using local sorting", error);
+		const data = read(); sort_cluster_pixels(data.data); return data;
 	} finally { worker?.terminate(); }
 }
 
@@ -172,27 +171,27 @@ export function show_defragment_dialog() {
 	const finish = async () => {
 		$status.text("Optimizing pixel clusters...");
 		try {
-			const sorted = await compute_sorted(target,task.signal);
+			const sorted = await compute_sorted(target, task.signal);
 			if (!sorted || canceled || !target.is_current()) { if (!canceled) { $w.close(); } return; }
-			$progress.attr("value",100);
+			$progress.attr("value", 100);
 			$percent.text("100% complete");
 			const width = target.width, height = target.height;
-		apply_image_transformation({
-			name: "Defragment Canvas",
-			icon: get_help_folder_icon("p_invert.png"),
-		}, (_original_canvas, _original_ctx, _new_canvas, new_ctx) => {
-			new_ctx.putImageData(sorted, 0, 0);
-		});
-		$w.close();
-		const pixels = (width * height).toLocaleString("en-US");
-		$status_text.text(`Defragmentation complete. ${pixels} pixels are now contiguous. 0 bytes freed.`);
-		showMessageBox({
-			title: "Defragmenting Canvas",
-			iconID: "info",
-			message: `Defragmentation of your picture is complete.\n\nAll ${pixels} pixels are now stored contiguously, for faster access. You may notice a slight change in appearance.`,
-		});
+			apply_image_transformation({
+				name: "Defragment Canvas",
+				icon: get_help_folder_icon("p_invert.png"),
+			}, (_original_canvas, _original_ctx, _new_canvas, new_ctx) => {
+				new_ctx.putImageData(sorted, 0, 0);
+			});
+			$w.close();
+			const pixels = (width * height).toLocaleString("en-US");
+			$status_text.text(`Defragmentation complete. ${pixels} pixels are now contiguous. 0 bytes freed.`);
+			showMessageBox({
+				title: "Defragmenting Canvas",
+				iconID: "info",
+				message: `Defragmentation of your picture is complete.\n\nAll ${pixels} pixels are now stored contiguously, for faster access. You may notice a slight change in appearance.`,
+			});
 		} catch (error) {
-			if (!task.signal.aborted) { $w.close(); show_error_message("Defragmentation failed.",error); }
+			if (!task.signal.aborted) { $w.close(); show_error_message("Defragmentation failed.", error); }
 		}
 	};
 	draw();

@@ -6,7 +6,7 @@ test("same-session reads and writes are serialized; other sessions proceed", asy
 	const queue = create_backup_queue();
 	const events = [];
 	let release;
-	const gate = new Promise(resolve => { release = resolve; });
+	const gate = new Promise((resolve) => { release = resolve; });
 	const first = queue.run("a", async () => { events.push("first"); await gate; events.push("commit"); });
 	const second = queue.run("a", () => { events.push("read"); return 42; });
 	await queue.run("b", () => events.push("independent"));
