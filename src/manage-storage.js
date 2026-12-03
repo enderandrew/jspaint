@@ -57,7 +57,7 @@ function manage_storage() {
 		$storage_manager.close();
 	});
 
-	/** @param {string} k - "image#<session id>" @param {string} imgSrc @param {() => void} [remove_backup] - IndexedDB, rather than localStorage */
+	/** @param {string} k - "image#<session id>" @param {string} imgSrc */
 	const addRow = (k, imgSrc) => {
 		const $tr = $(E("tr")).appendTo($table);
 

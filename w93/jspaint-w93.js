@@ -167,12 +167,12 @@ export function renderApp(app) {
 	// Optional host lifecycle hooks; older Windows 93 builds simply ignore them.
 	app.beforeClose=async()=>{
 		const win=current_window();
-		return typeof win?.jspaint_before_close==="function" ? win.jspaint_before_close() : true;
+		return typeof win?.jspaint_before_close==="function" ? await win.jspaint_before_close() : true;
 	};
 	app.prepareForDesktopExit=async()=>{
 		const win=current_window();
 		if(typeof win?.jspaint_flush==="function") { await win.jspaint_flush(); }
 	};
-	app.on("destroy",()=>{const win=current_window();try{Promise.resolve(win?.jspaint_flush?.()).catch(()=>{})}catch{}});
+	app.on("destroy",()=>{const win=current_window();try{Promise.resolve(win?.jspaint_flush?.()).catch(()=>{})}catch{ /* The frame may already be closed. */ }});
 	return undefined;
 }

@@ -287,6 +287,8 @@ declare function tool_go(tool: Tool, event_name?: string): void;
 // as well as globals from scripts that are not converted to ESM yet.
 // This supports `window.*` property access.
 interface Window {
+	paint93_action?: (action: string) => void;
+	paint93_room_active?: () => boolean;
 	// helpers.js
 	$G: JQuery<Window>;
 	make_canvas: {

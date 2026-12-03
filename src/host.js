@@ -116,7 +116,7 @@ export function jspaint_connect_host(bridge) {
 	hooks.writeBlobToHandle = async (handle,blob) => handle?.w93Path ?
 		Boolean(await bridge.write(handle.w93Path,blob,handle)) : defaults.writeBlobToHandle(handle,blob);
 	hooks.readBlobFromHandle = async handle => handle?.w93Path ?
-		bridge.read(handle.w93Path) : defaults.readBlobFromHandle(handle);
+		await bridge.read(handle.w93Path) : await defaults.readBlobFromHandle(handle);
 	jspaint_report_title();
 	return true;
 }
@@ -134,7 +134,7 @@ export async function jspaint_flush() {
 	const { flush_session_backup } = await import("./sessions.js");
 	await flush_session_backup();
 }
-export async function jspaint_before_close() {
+export function jspaint_before_close() {
 	return new Promise(resolve => {
 		are_you_sure(() => {
 			jspaint_flush().then(()=>resolve(true),error=>{

@@ -97,7 +97,7 @@ export function encode_tile(image_data, tile) {
  * existing data-URL API for Firebase/REST, whose protocol is unchanged.
  * @param {ImageData} image_data @param {Tile[]} tiles @param {number} [concurrency]
  */
-export async function encode_tiles_as_blobs(image_data, tiles, concurrency = 4) {
+export function encode_tiles_as_blobs(image_data, tiles, concurrency = 4) {
 	return map_bounded(tiles, concurrency, async tile => {
 		const lease = acquire_scratch_canvas(tile.width, tile.height);
 		try {

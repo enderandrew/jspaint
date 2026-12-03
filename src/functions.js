@@ -4005,7 +4005,7 @@ function save_as_prompt({
  * @param {string} mime_type - The MIME type of the image file.
  * @param {(Blob)=> void} blob_callback - This function is called with the blob, or may never be called if there is an error.
  */
-function write_image_file(canvas, mime_type, blob_callback, failed = () => {}) {
+function write_image_file(canvas, mime_type, blob_callback, failed = (_error = undefined) => {}) {
 	try {
 	canvas = ai_mode_canvas_for_saving(canvas); // AI Mode: save the blank areas as white, not transparent
 	const ctx = canvas.getContext("2d");
@@ -4314,7 +4314,7 @@ function save_selection_to_file() {
  * @param {number[]} [magic_number_bytes]
  * @param {boolean} [magic_wanted]
  */
-function sanity_check_blob(blob, okay_callback, magic_number_bytes, magic_wanted = true, failed = () => {}) {
+function sanity_check_blob(blob, okay_callback, magic_number_bytes, magic_wanted = true, failed = (_error = undefined) => {}) {
 	if (blob?.size > 0) {
 		if (magic_number_bytes) {
 			blob.arrayBuffer().then((arrayBuffer) => {

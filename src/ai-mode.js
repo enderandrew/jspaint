@@ -72,7 +72,7 @@ export async function find_sources() {
 			return [];
 		}).finally(() => { catalog_request = null; });
 	}
-	return catalog_request;
+	return await catalog_request;
 }
 
 /** @param {string} url */

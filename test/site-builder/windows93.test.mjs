@@ -104,7 +104,7 @@ await windows93.evaluate(async () => {
 	ctx.fillStyle = "#f00";
 	ctx.fillRect(0, 0, 50, 30);
 	const blob = await new Promise((resolve) => { canvas.toBlob(resolve, "image/png"); });
-	app.emit("decode", { path: "/c/users/windows93/desktop/red.png", getName: () => "red.png", getBlob: async () => blob });
+	app.emit("decode", { path: "/c/users/windows93/desktop/red.png", getName: () => "red.png", getBlob: () => Promise.resolve(blob) });
 	// then Windows 93 puts index.html in the window
 	el.innerHTML = '<iframe src="/w93-dist/index.html" style="width: 900px; height: 650px"></iframe>';
 });

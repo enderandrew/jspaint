@@ -21,17 +21,17 @@ test("launcher forwards invitation, native file IO and lifecycle to a ready fram
 	globalThis.MutationObserver=class {observe(){}disconnect(){}};
 	const path="/c/users/test/pictures/drawing.png";
 	globalThis.sys42={
-		filePickerOpen:async()=>({ok:true,selection:[path]}),
-		filePickerSave:async()=>({ok:true,selection:[path]}),
-		fs:{open:async()=>new Blob(["file"]),write:async(p,b)=>events.push(["write",p,await b.text()])},
+		filePickerOpen:()=>Promise.resolve({ok:true,selection:[path]}),
+		filePickerSave:()=>Promise.resolve({ok:true,selection:[path]}),
+		fs:{open:()=>Promise.resolve(new Blob(["file"])),write:async(p,b)=>events.push(["write",p,await b.text()])},
 	};
 	const win={document:{readyState:"complete",body:{classList:{contains:()=>false}}},
 		jspaint_connect_host(value){bridge=value;return true},
-		jspaint_open:async(blob,name,handle)=>{events.push(["open",name,handle?.w93Path]);return true},
-		jspaint_join:async code=>{events.push(["join",code]);resolveJoin();return true},
+		jspaint_open:(blob,name,handle)=>{events.push(["open",name,handle?.w93Path]);return Promise.resolve(true)},
+		jspaint_join:code=>{events.push(["join",code]);resolveJoin();return Promise.resolve(true)},
 		jspaint_set_host_visibility:hidden=>events.push(["hidden",hidden]),
-		jspaint_flush:async()=>events.push(["flush"]),
-		jspaint_before_close:async()=>false,
+		jspaint_flush:()=>Promise.resolve(events.push(["flush"])),
+		jspaint_before_close:()=>Promise.resolve(false),
 	};
 	const app={config:{join:token},command:"jspaint",signal:controller.signal,iframeEl:Object.assign(new EventTarget(),{contentWindow:win}),
 		dialogEl:{minimized:false,getAttribute:()=>null},

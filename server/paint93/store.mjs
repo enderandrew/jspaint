@@ -43,7 +43,7 @@ export class PaintStore {
 	transaction(fn) {
 		this.db.exec("BEGIN IMMEDIATE");
 		try { const value=fn(); this.db.exec("COMMIT"); return value; }
-		catch(error) { try { this.db.exec("ROLLBACK"); } catch {} throw error; }
+		catch(error) { try { this.db.exec("ROLLBACK"); } catch { /* Preserve the original transaction error. */ } throw error; }
 	}
 	room(id) { return this.db.prepare("SELECT * FROM rooms WHERE id=?").get(id); }
 	member(id) { return this.db.prepare("SELECT * FROM members WHERE id=?").get(id); }

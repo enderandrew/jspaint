@@ -1229,7 +1229,8 @@ async function start_native_room(mode, token) {
 	try {
 		// A direct invite can arrive before asynchronous local restoration completes.
 		const deadline = Date.now()+15000;
-		while (previous === current_session && previous.restoring && Date.now()<deadline) {
+		while (Date.now()<deadline) {
+			if (previous !== current_session || !previous.restoring) { break; }
 			await new Promise(resolve => setTimeout(resolve,100));
 		}
 		if (previous !== current_session || previous.restoring) { return false; }

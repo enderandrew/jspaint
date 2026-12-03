@@ -138,7 +138,7 @@ function capture_layers_sidecar() {
 }
 
 /** Legacy layer-only writer, retained for compatibility with existing callers. */
-async function save_layers_sidecar(session_id, callback = () => {}) {
+async function save_layers_sidecar(session_id, callback = (_error = undefined) => {}) {
 	const key = sidecar_key(session_id);
 	const snapshot = capture_layers_sidecar();
 	if (!snapshot) {
